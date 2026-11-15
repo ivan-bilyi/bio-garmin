@@ -1,0 +1,266 @@
+"""Generates the 1-bit icons into resources/drawables.
+
+Steps, heart, sunrise and the cloud/moon were traced pixel for pixel from a
+photo of the stock face; the other weather states are drawn in the same style
+(solid shapes, at least 1 px between elements), enlarged to a 30 x 22 box.
+The alert element (radar, symbols, red badges) is Ivan's own artwork, converted
+from tools/src/alert.
+"""
+import math, os, sys
+import numpy as np
+from PIL import Image
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resources", "drawables")
+W = (255, 255, 255, 255)   # main screen: white on black
+K = (0, 0, 0, 255)         # subscreen: black on white
+T = (0, 0, 0, 0)
+
+
+def save(name, grid, col):
+    im = Image.new("RGBA", (len(grid[0]), len(grid)), T)
+    for y, row in enumerate(grid):
+        for x, on in enumerate(row):
+            if on:
+                im.putpixel((x, y), col)
+    im.save(os.path.join(OUT, name + ".png"))
+
+
+def blank(w, h):
+    return [[False] * w for _ in range(h)]
+
+
+def spans(w, rows):
+    """rows: list of lists of (first, last) column spans."""
+    g = blank(w, len(rows))
+    for y, row in enumerate(rows):
+        for a, b in row:
+            for x in range(a, b + 1):
+                g[y][x] = True
+    return g
+
+
+def art(rows):
+    return [[c == "#" for c in r] for r in rows]
+
+
+def put(g, shape, ox, oy):
+    for y, row in enumerate(shape):
+        for x, on in enumerate(row):
+            if on and 0 <= oy + y < len(g) and 0 <= ox + x < len(g[0]):
+                g[oy + y][ox + x] = True
+    return g
+
+
+# ---- main screen ----
+save("steps", spans(20, [
+    [(7, 7)],
+    [(6, 9), (15, 17)],
+    [(5, 10), (13, 18)],
+    [(4, 10), (13, 18)],
+    [(4, 10), (12, 18)],
+    [(3, 9), (12, 17)],
+    [(4, 8), (12, 16)],
+    [(4, 7), (12, 15)],
+    [(5, 6), (14, 14)],
+    [(1, 3), (9, 11)],
+    [(0, 4), (8, 12)],
+    [(0, 4), (9, 12)],
+    [(0, 3), (9, 11)],
+]), W)
+
+save("heart", spans(15, [
+    [(1, 6), (8, 13)],
+    [(0, 14)], [(0, 14)], [(0, 14)], [(0, 14)],
+    [(1, 13)], [(1, 13)],
+    [(2, 12)], [(3, 11)], [(4, 10)], [(5, 9)], [(6, 8)],
+]), W)
+
+SUN_UP = [
+    ".......##.......",
+    "......####......",
+    "......####......",
+    ".....##..##.....",
+    "................",
+    ".......##.......",
+    ".......##.......",
+    "..##...##...##..",
+    "...##########...",
+    "....##....##....",
+    "...##......##...",
+    "...##......##...",
+    "################",
+]
+save("sunrise", art(SUN_UP), W)
+save("sunset", art([SUN_UP[3], SUN_UP[2], SUN_UP[1], SUN_UP[0]] + SUN_UP[4:]), W)
+
+# 4-row night pattern for the day bar
+save("hatch", [[(x + y) % 2 == 0 for x in range(100)] for y in range(4)], W)
+
+# ---- weather, 30 x 22 on a 46 x 22 canvas, black on the white subscreen ----
+# Drawn from discs and bars, in the manner of the stock face's small cloud and moon:
+# solid shapes, a 1 px clear rim where one shape passes in front of another.
+WX_W, WX_H = 30, 22
+
+
+def wblank(): return np.zeros((WX_H, WX_W), bool)
+
+def disc(cx, cy, r):
+    y, x = np.mgrid[0:WX_H, 0:WX_W]
+    return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+
+def wrect(x0, y0, x1, y1):
+    a = wblank(); a[max(0, y0):y1 + 1, max(0, x0):x1 + 1] = True; return a
+
+def cloud(x, y, w, h):
+    """Flat-bottomed cloud in the box (x, y, w, h): small left bump, tall middle, medium right."""
+    bot = y + h - 1
+    rl, rm, rr = h * 0.30, h * 0.46, h * 0.36
+    cl, cm, cr = x + rl, x + w * 0.47, x + w - 1 - rr
+    a = disc(cl, bot - rl, rl) | disc(cm, y + rm, rm) | disc(cr, bot - rr, rr)
+    a |= wrect(int(round(cl)), int(round(bot - 2 * rl + 1)), int(round(cr)), bot)
+    return a
+
+def grow(a):
+    b = a.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            b |= np.roll(np.roll(a, dy, 0), dx, 1)
+    return b
+
+def over(back, front):
+    """front drawn over back with a 1 px clear rim around it."""
+    return (back & ~grow(front)) | front
+
+def sun(cx, cy, r, ray, gap=2):
+    a = disc(cx, cy, r)
+    for k in range(8):
+        ang = k * math.pi / 4
+        for t in np.arange(r + gap, r + gap + ray + 0.01, 0.5):
+            px, py = cx + t * math.cos(ang), cy + t * math.sin(ang)
+            for ox in (0, 1):
+                for oy in (0, 1):
+                    xx, yy = int(math.floor(px - 0.5 + ox)), int(math.floor(py - 0.5 + oy))
+                    if 0 <= xx < WX_W and 0 <= yy < WX_H: a[yy, xx] = True
+    return a
+
+def moon(cx, cy, r, cut=0.55):
+    return disc(cx, cy, r) & ~disc(cx + r * cut, cy - r * cut * 0.6, r * 0.95)
+
+def drops(xs, y0, n=5):
+    a = wblank()
+    for x in xs:
+        for k in range(n):
+            xx = x - k // 2
+            a[y0 + k, xx:xx + 2] = True
+    return a
+
+def flake(cx, cy):
+    a = wblank()
+    for d in range(-3, 4):
+        a[cy, cx + d] = True; a[cy + d, cx] = True
+    for d in (-2, -1, 1, 2):
+        a[cy + d, cx + d] = True; a[cy + d, cx - d] = True
+    return a
+
+def bolt(x, y):
+    rows = [".....#####", "....#####.", "...#####..", "..#####...", ".#########", "....#####.", "...####...",
+            "..####....", ".###......", "###......."]
+    a = wblank()
+    for j, r in enumerate(rows):
+        for i, c in enumerate(r):
+            if c == "#" and 0 <= y + j < WX_H: a[y + j, x + i] = True
+    return a
+
+def icons():
+    d = {}
+    d["w_clear_day"] = sun(14.5, 10.5, 6.2, 3)
+    d["w_clear_night"] = moon(13.5, 10.5, 10.5)
+    c = cloud(0, 9, 23, 13)
+    d["w_partly_day"] = over(sun(21.5, 7.5, 4.6, 2), c)
+    d["w_partly_night"] = over(moon(21.5, 6.5, 6.5, 0.5), cloud(0, 10, 22, 12))
+    d["w_cloudy"] = over(cloud(10, 0, 20, 12), cloud(0, 7, 25, 15))
+    top = cloud(2, 0, 26, 14)
+    d["w_rain"] = top | drops((8, 14, 20, 26), 16)
+    d["w_snow"] = top | flake(6, 18) | flake(15, 18) | flake(24, 18)
+    b = bolt(9, 10)
+    d["w_thunder"] = (top & ~grow(b)) | b
+    f = cloud(5, 0, 20, 10)
+    for y, (a_, b_) in zip((12, 16, 20), ((0, 24), (5, 29), (1, 21))):
+        f[y:y + 2, a_:b_ + 1] = True
+    d["w_fog"] = f
+    return d
+
+# Each icon is then shifted sideways until its ink is balanced on the round window's
+# centre line: as many lit pixels left of it as right of it (as near as whole pixels
+# allow). The canvas is WX_PAD wider on each side to leave room for the shift.
+WX_PAD = 8
+
+
+def balanced(g):
+    best = None
+    for shift in range(-WX_PAD, WX_PAD + 1):
+        out = np.zeros((WX_H, WX_W + 2 * WX_PAD), bool)
+        out[:, WX_PAD + shift:WX_PAD + shift + WX_W] = g
+        mid = out.shape[1] // 2
+        left, right = int(out[:, :mid].sum()), int(out[:, mid:].sum())
+        if best is None or abs(left - right) < best[0]:
+            best = (abs(left - right), shift, left, right, out)
+    return best[1:]
+
+
+for wx_name, wx_grid in icons().items():
+    wx_shift, wx_left, wx_right, wx_out = balanced(wx_grid)
+    print("%-15s shift %+d  left %3d  right %3d" % (wx_name, wx_shift, wx_left, wx_right))
+    save(wx_name, [[bool(v) for v in row] for row in wx_out], K)
+
+# ---- air-raid alert element (top-left of the main screen, 75 x 25) ----
+# Ivan's artwork, black ink on white, in tools/src/alert (see README-uk.md there):
+#   radar-<level>.png   25 x 25, drawn at x = 2
+#   symbols/<name>.png  38 x 25, drawn at x = 33 (no alert, yellow level)
+#   red/<name>.png      full 75 x 25 red frame; its badge with the symbol cut out
+#                       is columns 30..70, drawn at x = 30
+# On the watch the ink is lit and the paper is transparent.
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "alert")
+# The order is the symbol index used by BioFaceView.alertSymbolId().
+ALERT_SYMBOLS = ["offline", "clear", "partial", "air", "drone", "ballistic", "cruise",
+                 "missile", "mig", "strategic", "tactical", "bomb", "aa", "shelling",
+                 "street", "chemical", "nuclear"]
+ALERT_FIRST_BADGE = 3   # offline, clear and partial have no level, so no red variant
+
+
+def ink(path, x0=0, x1=None):
+    im = Image.open(path).convert("L")
+    x1 = im.width if x1 is None else x1
+    return [[im.getpixel((x, y)) < 128 for x in range(x0, x1)] for y in range(im.height)]
+
+
+for f in os.listdir(OUT):
+    if f.startswith("a_"):
+        os.remove(os.path.join(OUT, f))
+xml = ["<!-- Generated by tools/make_icons.py. Do not edit. -->", "<drawables>"]
+for lvl in ("neutral", "yellow", "red"):
+    save("a_radar_" + lvl, ink(os.path.join(SRC, "radar-%s.png" % lvl)), W)
+    xml.append('    <bitmap id="ARadar%s" filename="a_radar_%s.png"/>' % (lvl.capitalize(), lvl))
+for i, name in enumerate(ALERT_SYMBOLS):
+    save("a_s_" + name, ink(os.path.join(SRC, "symbols", name + ".png")), W)
+    xml.append('    <bitmap id="AS%s" filename="a_s_%s.png"/>' % (name.capitalize(), name))
+    if i >= ALERT_FIRST_BADGE:
+        save("a_b_" + name, ink(os.path.join(SRC, "red", name + ".png"), 30, 71), W)
+        xml.append('    <bitmap id="AB%s" filename="a_b_%s.png"/>' % (name.capitalize(), name))
+xml.append("</drawables>")
+with open(os.path.join(OUT, "alert.xml"), "w") as fh:
+    fh.write("\n".join(xml) + "\n")
+
+# launcher icon
+im = Image.new("RGBA", (62, 62), (0, 0, 0, 255))
+big = Image.open(os.path.join(OUT, "heart.png")).resize((45, 36), Image.NEAREST)
+im.alpha_composite(big, (8, 13))
+im.save(os.path.join(OUT, "launcher.png"))
+
+if len(sys.argv) > 1:   # contact sheet for eyeballing
+    names = sorted(f for f in os.listdir(OUT) if f.endswith(".png") and f not in ("launcher.png", "hatch.png"))
+    sheet = Image.new("RGBA", (len(names) * 80, 28), (120, 120, 200, 255))
+    for i, n in enumerate(names):
+        sheet.alpha_composite(Image.open(os.path.join(OUT, n)).convert("RGBA"), (i * 80 + 2, 2))
+    sheet.resize((sheet.width * 6, sheet.height * 6), Image.NEAREST).save(sys.argv[1])
+    print(names)

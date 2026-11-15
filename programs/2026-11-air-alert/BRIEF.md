@@ -1,0 +1,158 @@
+# Program: air-raid alert state on the watch face
+
+- **Created:** 2026-11-14 · **Status:** active (face shows the state; service requested from the orchestrator; token pending)
+- **Ask:** "an external service that takes the air-raid alert state for my last recorded GPS location
+  and updates the state on the watch once a minute."
+- **Units involved:** `bio-garmin` (watch side, this repo); a service on Rancho, planned and landed
+  from the `chuck-norris` orchestrator (R3 there: public exposure and a token).
+
+## 1. The one hard limit
+
+A Connect IQ **watch face cannot use the network itself**. It gets data through a background service,
+and the platform starts that service on a timer **at most once every 5 minutes** ("Temporal events
+cannot be set to occur less than 5 minutes after the last temporal event occurred" — SDK 9.3 docs,
+`Toybox.Background.registerForTemporalEvent`). The request travels watch → Bluetooth → Garmin Connect
+on the phone → internet, so it also needs the phone nearby.
+
+So "once a minute" is not available to a watch face by polling. What exists:
+
+| Option | Latency on the face | Cost | Verdict |
+|---|---|---|---|
+| A. Background poll every 5 min | 0–5 min, plus the source's own delay | small: one tiny HTTPS request per 5 min | **baseline; recommended** |
+| B. Push from a phone companion app (`registerForPhoneAppMessageEvent`, supported on the Instinct 2X) | seconds, when it works | a custom iPhone app on the Connect IQ Mobile SDK that must wake in the background on a push; iOS does not guarantee that | only if 5 min proves unacceptable; a project of its own |
+| C. Keep the phone's alert app notifications | instant vibration on the wrist, as today | none | complements A: the notification is the alarm, the face is the standing state |
+| D. Extra triggers (every 1000 steps, wake-up time) | adds polls while walking | none | cheap add-on to A |
+
+A watch *app* or *widget* (not a face) can poll as often as it likes, but only while it is open.
+
+### Can a phone notification be the trigger? (Ivan's question, 2026-11-14)
+
+Partly. The watch mirrors iPhone notifications, but Connect IQ gives an app only
+`DeviceSettings.notificationCount`, the number of active notifications: no sender, no text, no
+event. So the face cannot react to *the alert app's* notification, only to "the count went up",
+which it notices at its next redraw (within a minute while dozing, at once while awake). It can then
+ask for an immediate background run with `registerForTemporalEvent(<now>)`.
+
+That run is still under the same rule: not sooner than 5 minutes after the previous one. With a
+steady 5-minute poll there is never spare budget, so the trigger adds nothing. It only pays off if
+the steady poll is slower:
+
+| Scheme | Typical delay after the alert app's push | Worst case with a push | Without any push |
+|---|---|---|---|
+| steady 5 min | 2.5 min average | 5 min | 5 min |
+| steady 10 min + count trigger | under 1 min half the time, else up to 5 | 5 min | 10 min |
+| steady 15 min + count trigger | under 1 min two times in three | 5 min | 15 min |
+
+Any other notification (a messenger) spends the same budget, so a chat message a minute before an
+alert puts that alert back on the 5-minute wait. P1.1 measures both schemes on the wrist.
+
+## 2. Data sources (verified 2026-11-14 from provider docs; details and URLs in §8)
+
+| | alerts.in.ua | ukrainealarm.com |
+|---|---|---|
+| Role | volunteer aggregator with a developer API | the origin system behind the official «Повітряна тривога» app |
+| Access | request form, token by email, usually 24 h, up to 7 days; one-line purposes are refused | form plus acceptance of an offer contract; wait unknown |
+| Limits | soft 8–10 requests/min per IP, hard 12; `If-Modified-Since` supported | not verified (a third party reports about 1/min) |
+| Shape | one request returns the state of every region: `/v2/iot/active_air_raid_alerts.json` | per-region queries, a cheap change counter, **webhooks** |
+| Granularity | oblast, raion, hromada, Kyiv city (1,622 region ids) | oblast, district, community |
+| Lookup by coordinates | none | none |
+| Terms | "public services must proxy through their own server; no token in client code"; not for critical infrastructure | contract text could not be read |
+| Note | | operator interface breached about 2026-11-01, fake alerts sent through app and API; recovery announced 2026-11-13 |
+
+Neither source accepts coordinates, so the mapping GPS → region is ours: point-in-polygon against
+administrative boundaries. A ready 99 KB set of oblast polygons keyed to alerts.in.ua ids exists
+(`voiceapiai/ralertsinua`, OSM-derived); hromada-level polygons are available from OCHA COD-AB
+(84 MB, must be simplified) and join to the ids only by name.
+
+**Recommendation:** alerts.in.ua as the only source at first. A proxy of our own is exactly what its
+terms ask for. ukrainealarm.com is a later fallback, for its webhooks.
+
+## 3. Proposed shape
+
+```
+alerts.in.ua ──(every 20–30 s, one request, If-Modified-Since)──► alert service on Rancho
+                                                                   · state of all regions in memory
+                                                                   · GET /alarm?lat=..&lon=..&k=<key>
+                                                                   · point-in-polygon → region ids
+                                                                   · answers {"s":"A|P|N","t":<epoch>}
+watch face background service ──(every 5 min, via the phone)──────►  (Tailscale Funnel, HTTPS :443)
+        │ last known position (already kept by the face)
+        ▼
+face: alert mark + how old the answer is; dashes when stale
+```
+
+- **Location** is the watch's own last known position, which the face already stores for sun times.
+  It is sent rounded (about 1 km) and the service does not log it.
+- **The answer is a few bytes**: the background service has 32 KB of memory and passes at most
+  255 bytes to the face.
+- **Staleness is shown, never hidden**: no answer for more than two polls (phone away, service down)
+  turns the mark into dashes. A silent "no alert" would be worse than no feature.
+- **Exposure:** the phone is not on the tailnet as far as this repo knows, so the endpoint must be
+  public HTTPS. On Rancho that is one more path on the existing Funnel host (`SERVE_MOUNTS` in
+  `chuck-norris-rancho/infra/tailscaled/cutover.sh`, e.g. `443 /alarm … funnel`); the health check's
+  "Funnel ports are exactly {443}" still holds. The endpoint requires a shared key and rate-limits.
+- **The service polls upstream whether or not the watch asks**, so its state is also there for
+  other consumers (Chuck, the home panel) if Ivan wants that later.
+
+## 4. What Ivan has to do himself
+
+- Apply for the alerts.in.ua token (form on devs.alerts.in.ua). Draft purpose text is in §7.
+- Say go for the public path on Rancho when it comes to that (R3 in `chuck-norris`).
+
+## 5. Decisions
+
+| ID | Decision | Default if Ivan says "дефолти" | Status |
+|---|---|---|---|
+| D1 | Cadence: steady 5 min, or a slower steady poll plus the notification-count trigger | decide after P1.1 measures both; Ivan accepts plain 5 min if the trigger does not work | open |
+| D2 | Where the alert shows on the face and how | top-left corner, radar + symbol (Ivan's set, `tools/src/alert/README-uk.md`): the radar sector and a lit badge carry the level, the symbol says what it is; without a threat type from the service the symbol is cross / tick / "!"; no alert duration on the face; steps moved to the bottom row in place of the graph (Ivan, 2026-11-14, revised 2026-11-15) | decided |
+| D3 | Which unit owns the service | `chuck-norris-homelab`, `scripts/air_alert.py`, LaunchAgent `com.homelab.air-alert` (orchestrator, 2026-11-14) | decided |
+| D4 | Granularity | oblast plus Kyiv city first; hromada later if false alarms from the oblast level annoy | open |
+| D5 | Second source | none at first; ukrainealarm.com later | open |
+| D6 | Exposure | step 1 tailnet-only HTTPS (the iPhone is in the tailnet); step 2 public with per-device tokens for friends' watches, on Ivan's separate go (Ivan, 2026-11-14) | decided |
+| D7 | Also show artillery / other threat types, or air raid only | all types the service names: shelling, street fights, chemical and nuclear always come at red level (Ivan, 2026-11-15) | decided |
+
+## 6. Tasks
+
+- [ ] **P0.1** Ivan: request the alerts.in.ua token. The form (https://tally.so/r/nGYpkO) asks applicants to write in their own words, not LLM-generated text, and to accept the terms personally, so the assistant did not submit it.
+- [x] **P0.2** Relay the service request to the `chuck-norris` orchestrator (`SERVICE-REQUEST.md`, sent to its live session 2026-11-14).
+- [x] **P1.1** Watch spike: on the real watch a background run reaches the service through Garmin Connect on the iPhone, over the tailnet, on port 8447 (2026-11-15: code 200 in the diagnostic build, then the real answer on the face). The first wrist build never started a run: the scheduler re-registered a moment every minute; one repeating registration fixed it. Not measured yet: the real interval, and behaviour with the phone away.
+- [x] **P1.2** Face: reads the last answer from storage, staleness rule, the four state icons, steps moved to the bottom row.
+- [x] **P1.4** Threat type: the service answer carries an optional `"k"` (agreed with the orchestrator 2026-11-15), the face maps it to Ivan's silhouettes. Pixel-checked in the simulator for nine answers; not yet seen on the wrist during a real alert.
+- [x] **P1.3** Background service on the watch (`source/AlertService.mc`): every 5 min asks the service with the stored position and a bearer token, hands the answer to the face. Proven in the simulator against a local mock for all four states. Address and token are build-time values from `local/alert.conf` (ignored by git).
+- [ ] **P2.1** Service (in the unit from D3, dispatched from `chuck-norris`): upstream poller, region state, point-in-polygon, `/alarm`, shared key, rate limit, tests with recorded upstream answers.
+- [ ] **P2.2** Deploy on Rancho as a launchd job; health check entry; no coordinates in logs.
+- [ ] **P3.1** Funnel path mount through `cutover.sh` (R3, Ivan's go), verified by `rancho-inspector`.
+- [ ] **P4.1** End to end on the wrist: a real alert start and end, timed against the phone notification.
+- [ ] **P4.2** Add-on triggers (steps, wake) if the measured latency calls for it.
+- [ ] **P5.1** Register this repo as a unit in `chuck-norris/projects/` and add it to `tools/status.sh` there.
+
+## 7. Draft purpose text for the token form (Ukrainian, edit freely)
+
+> (Факти для заявки — форма просить писати своїми словами, не згенерований текст.) Особистий некомерційний проєкт: циферблат для мого годинника Garmin, який показує, чи є зараз
+> повітряна тривога в моєму регіоні. Запити до API робить лише мій домашній сервер (один IP):
+> один запит раз на 20–30 секунд до `/v2/iot/active_air_raid_alerts.json` із `If-Modified-Since`.
+> Годинник звертається тільки до мого сервера, токен у клієнтський код не потрапляє. Дані не
+> публікуються і не передаються третім особам. Користувач один — я.
+
+## 8. Evidence
+
+- Connect IQ limits: SDK 9.3 docs shipped with the SDK (`Toybox/Background.html`,
+  `Toybox/Communications.html`); device memory limits from the `instinct2x` device files.
+- Sources: https://devs.alerts.in.ua/ · UID list
+  https://docs.google.com/spreadsheets/d/1XnTOzcPHd1LZUrarR1Fk43FUyl8Ae6a6M7pcwDRjNdA ·
+  https://github.com/UkraineAlarm/UkraineAlarm-python (ukrainealarm endpoints; its own docs were
+  behind a bot challenge) · https://ajax.systems/ua/blog/air-alert-3-0/ ·
+  https://www.home-assistant.io/integrations/ukraine_alarm/
+- Boundaries: https://github.com/voiceapiai/ralertsinua · https://data.humdata.org/dataset/cod-ab-ukr
+- Rancho exposure: `chuck-norris-rancho/docs/ARTIFACTS.md` §2, `infra/tailscaled/cutover.sh`
+  (`SERVE_MOUNTS`), `chuck-norris/projects/chuck-norris-homelab.md` (Funnel port check).
+- Not verified: ukrainealarm.com contract and rate limits; whether an alerts.in.ua request is
+  approved for a personal project; background web requests on this exact watch (P1.1 proves it).
+
+## 9. Log
+
+- 2026-11-14 — research only. No code, no host change, no account or token requested.
+- 2026-11-14 — the orchestrator accepted the request and confirmed the contract as asked. Planned step-1 address: a tailnet-only mount on port 8447 of the Rancho ts.net name, path `/v1/alert`; not live until Ivan gives his go there and places the alerts.in.ua token on Rancho. Device tokens are issued by Ivan on Rancho (`air_alert.py token add <label>`); a `--test` token answers a chosen state. Open check for P1.1: whether Garmin Connect on iOS accepts an HTTPS port other than 443.
+- 2026-11-14 — Ivan: an early notice of an alert *starting* matters more than the all-clear, and alerts almost never start within 5 minutes of the previous one. Implemented accordingly: while the state is "no alert" the watch polls every 15 min and a rise in the phone's notification count asks for a run at the earliest allowed moment; during an alert or while unknown it polls every 5 min. A "no alert" answer is trusted for up to 22 min, an alert answer for 12. **Not yet verified:** the simulator test of the self-scheduling ran on a stale build and proves nothing; it has to be repeated, and the notification trigger can only be proven on the wrist.
+- 2026-11-14 — the orchestrator reports the service live inside the tailnet at port 8447 of the Rancho ts.net name, path `/v1/alert`, smoke-tested from a tailnet Mac (states, 401, 429 at about 1 request per 20 s). Real tokens answer `U` until the alerts.in.ua token is on Rancho. No device token exists yet; Ivan issues one on Rancho with a command that writes it straight into `local/alert.conf`. The Y/R mapping is being settled between Ivan and the orchestrator on the service side. Still to do here: build with that file, deploy, and check on the wrist that the request passes through Garmin Connect on port 8447.
+- 2026-11-14 — Ivan decided D2 and D6. Face rebuilt with the alert corner (state "unknown" until something writes it); built and checked in the simulator, not deployed (watch not connected). Service request relayed to the orchestrator. Token form left for Ivan (see P0.1).

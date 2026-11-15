@@ -1,0 +1,6 @@
+<fonts>
+    <font id="Hours" filename="hours.fnt" filter="0123456789" antialias="false"/>
+    <font id="Minutes" filename="minutes.fnt" filter="0123456789" antialias="false"/>
+    <font id="Temp" filename="temp.fnt" filter="0123456789°-" antialias="false"/>
+    <font id="Hr" filename="hr.fnt" filter="0123456789-" antialias="false"/>
+</fonts>

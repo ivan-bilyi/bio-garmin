@@ -1,0 +1,16 @@
+<drawables>
+    <bitmap id="LauncherIcon" filename="launcher.png"/>
+    <bitmap id="Heart" filename="heart.png"/>
+    <bitmap id="Steps" filename="steps.png"/>
+    <bitmap id="Sunrise" filename="sunrise.png"/>
+    <bitmap id="Sunset" filename="sunset.png"/>
+    <bitmap id="WClearDay" filename="w_clear_day.png"/>
+    <bitmap id="WClearNight" filename="w_clear_night.png"/>
+    <bitmap id="WPartlyDay" filename="w_partly_day.png"/>
+    <bitmap id="WPartlyNight" filename="w_partly_night.png"/>
+    <bitmap id="WCloudy" filename="w_cloudy.png"/>
+    <bitmap id="WRain" filename="w_rain.png"/>
+    <bitmap id="WSnow" filename="w_snow.png"/>
+    <bitmap id="WThunder" filename="w_thunder.png"/>
+    <bitmap id="WFog" filename="w_fog.png"/>
+</drawables>

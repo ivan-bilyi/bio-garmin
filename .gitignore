@@ -1,0 +1,13 @@
+.DS_Store
+bin/
+incoming/
+local/
+source/local/
+scratch/
+.claude/settings.local.json
+.claude/worktrees/
+__pycache__/
+
+# Garmin's product photo, the source of the simulator skin: kept on disk, not published.
+# tools/make_skin.py names the URL it came from.
+tools/src/skin/

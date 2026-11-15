@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/session-start.sh\"",
+            "timeout": 15,
+            "statusMessage": "bio-garmin snapshot..."
+          }
+        ]
+      }
+    ]
+  }
+}
