@@ -97,6 +97,11 @@ Platform traps that cost time once are in the `watchface-dev` skill. Read it bef
 - What happened in one piece of work, and the reflection on it → `programs/<name>/` (BRIEF.md, FINDINGS.md).
 - How Ivan wants the assistant to work → the assistant's memory, not the repo.
 - **Never in the repo:** the developer key, tokens, Ivan's photos, his locations.
+- **The repo is public** (`origin`, github.com/ivan-bilyi/bio-garmin). Besides the above, keep out of
+  it: host names and addresses of Ivan's machines, real coordinates even as examples, Garmin's own
+  files (product photos, device files, SDK parts). Commits use the GitHub no-reply address set in
+  this clone's git config. The history before publication lives on the local branch
+  `history-private` and the private remote `private`; never push that branch to `origin`.
 
 ## Rules
 
