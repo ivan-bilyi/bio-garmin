@@ -281,15 +281,23 @@ class BioFaceView extends WatchUi.WatchFace {
         return "U";
     }
 
-    // Reads the stored answer into memory. Storage access is slow, and the state is
-    // needed on every update, so it is read at start and when a new answer arrives.
-    // Result of a background run: 200, or the code it failed with (see AlertService).
-    function noteRun(code as Number) as Void {
+    // Result of a background run: 200 with the answer's `t`, or the code it failed
+    // with (see AlertService). The early window opened by a notification ends only
+    // on an answer the service took at or after that moment: `t` is the service's
+    // last upstream check, so an older answer may predate the alert the
+    // notification announced. No slack: a watch clock ahead of the service costs
+    // one extra poll at most, a slack would accept exactly that stale answer.
+    // A failed run keeps the window too; URGENT_HOLD ends it in any case.
+    function noteRun(code as Number, t as Number) as Void {
         mRunCode = code;
         mRuns++;
-        mUrgentAt = 0;      // the early run, if one was asked for, is done
+        if (code == 200 && t >= mUrgentAt) {
+            mUrgentAt = 0;
+        }
     }
 
+    // Reads the stored answer into memory. Storage access is slow, and the state is
+    // needed on every update, so it is read at start and when a new answer arrives.
     function loadAlert() as Void {
         var v = Application.Storage.getValue("alert");
         if (v instanceof Dictionary) {
@@ -310,8 +318,10 @@ class BioFaceView extends WatchUi.WatchFace {
     // with a moment, as an earlier version did, kept the watch from ever starting
     // a run (the simulator does not show this: there a run is started by hand).
     // `urgent` (a new phone notification) shortens a calm period to POLL_ACTIVE
-    // until the next run reports back, or for URGENT_HOLD seconds if none does;
-    // the platform then starts a run as soon as its 5-minute rule allows.
+    // until an answer taken after the notification arrives (see noteRun), or for
+    // URGENT_HOLD seconds if none does. A failed run or an answer older than the
+    // notification keeps the short period: the service may not have seen the
+    // alert yet. The platform starts a run as soon as its 5-minute rule allows.
     function scheduleAlertPoll(urgent as Boolean) as Void {
         if (!(Toybox has :Background)) {
             return;
@@ -320,14 +330,19 @@ class BioFaceView extends WatchUi.WatchFace {
         if (urgent) {
             mUrgentAt = now;
         }
-        var period = POLL_ACTIVE;
-        if (alertState().equals("N") && now - mUrgentAt >= URGENT_HOLD) {
-            period = POLL_CALM;
-        }
+        var period = pollPeriod(now);
         if (period != mPollPeriod) {
             Background.registerForTemporalEvent(new Time.Duration(period));
             mPollPeriod = period;
         }
+    }
+
+    // The repeat period the state asks for at `now` (epoch seconds).
+    function pollPeriod(now as Number) as Number {
+        if (alertState().equals("N") && now - mUrgentAt >= URGENT_HOLD) {
+            return POLL_CALM;
+        }
+        return POLL_ACTIVE;
     }
 
     // The element is a radar plus a symbol. Level: 0 none, 1 yellow, 2 red; it fills

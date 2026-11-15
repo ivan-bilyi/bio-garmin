@@ -33,15 +33,18 @@ class BioFaceApp extends Application.AppBase {
             return;
         }
         var code = data["e"];
-        if (data["s"] instanceof String && data["t"] instanceof Number) {
+        var t = data["t"];
+        if (data["s"] instanceof String && t instanceof Number) {
             Application.Storage.setValue("alert", data);
             code = 200;
             if (mView != null) {
                 mView.loadAlert();
             }
+        } else {
+            t = 0;
         }
         if (mView != null && code instanceof Number) {
-            mView.noteRun(code);
+            mView.noteRun(code, t as Number);
         }
         WatchUi.requestUpdate();
     }

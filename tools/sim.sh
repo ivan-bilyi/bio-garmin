@@ -46,11 +46,11 @@ LOG="${TMPDIR:-/tmp}/bio-garmin-sim.log"
 if [ "${1:-}" != "--capture" ]; then
   [ -f "$PRG" ] || { echo "no build: run tools/build.sh" >&2; exit 1; }
   # The Tactical skin (tools/skin.sh). A running simulator may keep the skin it started with.
-  if [ -n "$("$ROOT/tools/skin.sh")" ] && pgrep -f "ConnectIQ.app" >/dev/null; then
+  if [ -n "$("$ROOT/tools/skin.sh")" ] && pgrep -x simulator >/dev/null; then
     echo "skin changed: restarting the simulator"
-    pkill -f "ConnectIQ.app/Contents/MacOS/simulator" || true; sleep 2
+    pkill -x simulator || true; sleep 2
   fi
-  pgrep -f "ConnectIQ.app" >/dev/null || { open "$CIQ_SDK/bin/ConnectIQ.app"; sleep 6; }
+  pgrep -x simulator >/dev/null || { open "$CIQ_SDK/bin/ConnectIQ.app"; sleep 6; }
   pkill -f MonkeyDoDeux 2>/dev/null || true
   pkill -f "$CIQ_SDK/bin/shell" 2>/dev/null || true   # a stale helper keeps the old app running
   sleep 1

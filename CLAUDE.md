@@ -28,7 +28,8 @@ the developer key. `tools/status.sh` says what is missing.
 
 ## The loop
 
-1. `tools/build.sh`: regenerates fonts and icons, compiles.
+1. `tools/build.sh`: regenerates fonts and icons, compiles. `tools/test.sh` runs the unit tests
+   (`source/tests/`) in the simulator: logic no capture shows, such as the poll scheduling.
 2. `tools/sim.sh --shot <png>`: runs it in the simulator and saves the 176×176 screen. Measure the
    capture with a script; compare numbers with the target, not impressions.
 3. `tools/deploy.sh`: only when `tools/status.sh` says the watch is connected. It verifies the copy,
@@ -52,7 +53,8 @@ the developer key. `tools/status.sh` says what is missing.
   live layer: icons, alert state, heart rate, steps, seconds.
 - The alert state is read from `Application.Storage` key `alert` (`{"s", "t"}`). It is written by
   the background service `source/AlertService.mc`, which the platform runs every 15 minutes while there is no alert and every 5
-  minutes otherwise (a new phone notification shortens a calm period to 5 minutes): one
+  minutes otherwise (a new phone notification shortens a calm period to 5 minutes until an answer
+  the service took after the notification arrives, 10 minutes at most): one
   HTTPS request through the phone to the alert service. The service address and this watch's token
   are build-time constants: `tools/build.sh` reads `local/alert.conf` (`URL=`, `TOKEN=`), which is
   never committed, and generates `source/local/Config.mc`; without that file the face shows "unknown".

@@ -21,7 +21,10 @@ procedure and the traps.
 ## 2. The loop
 
 1. Edit `source/`, or a generator in `tools/` for fonts and icons. Never edit generated PNG/`.fnt` files.
-2. `tools/build.sh`. Treat a new compiler warning as a defect.
+2. `tools/build.sh`. Treat a new compiler warning as a defect. Logic that no capture shows (the
+   poll scheduling) has unit tests: `tools/test.sh`, `(:test)` code in `source/tests/`. A change to
+   that logic comes with a test, and the test is seen failing against the old behaviour once
+   (run it on a mutated copy of the tree, not on the working tree).
 3. `tools/sim.sh --shot <png>`, then **measure the capture with a script** (bounding boxes of lit
    pixels per region) against the numbers from step 1.2. Look at the 4× image as well, for things
    numbers miss: overlaps, erased lines, a box where text should be.
@@ -101,6 +104,13 @@ procedure and the traps.
   the current state without disturbing it.
 
 **Simulator**
+- After `tools/test.sh` the screen is grey: a test run leaves no app loaded. `tools/sim.sh` loads
+  the face again.
+- The simulator itself can crash (macOS report: `EXC_GUARD`, thread "Shell handler"). That is the
+  simulator, not the face: start it again and rerun.
+- Scripts find the running simulator by process name (`pgrep -x simulator`). Matching the command
+  line (`pgrep -f ConnectIQ.app`) also finds any shell whose command mentions that path, and the
+  script then skips starting the simulator.
 - The simulator can silently keep running an older build while `monkeydo` appears to succeed.
   If a change has no visible effect, quit the simulator and its `shell` helper, start it again and
   reload before doubting the code. A result seen on a stale build proves nothing.
