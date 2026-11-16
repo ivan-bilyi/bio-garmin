@@ -1,0 +1,495 @@
+<title>Панель циферблатів</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500&display=swap">
+<style>
+/* Faces panel. Every face is drawn live into a 176 x 176 canvas from the face's own sprites
+   (tools/panel/assets.py) by a port of its drawing code. The screen sits under the skin's
+   transparent window at the simulator's offset; the LCD stays black in both themes. */
+:root {
+  --bg: #e9ebe6; --surface: #f6f7f3; --ink: #1b1d19; --muted: #5b6156; --line: #c9ccc2;
+  --tan: #8a6a40; --tan-soft: #e3d6c1; --lcd: #000;
+  --ok: #2f7d4a; --ok-soft: #d9ecdf; --sim: #8a6a40; --sim-soft: #efe4d1; --proto: #5b6156; --proto-soft: #e3e5df;
+  --zone-round: #ff9f1c; --zone-top: #39d353; --zone-low: #2fb4ff;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141612; --surface: #1c1f1a; --ink: #e6e8e1; --muted: #9da493; --line: #31352d;
+    --tan: #c9a878; --tan-soft: #3a3226; --ok: #7fcf98; --ok-soft: #1f3326; --sim: #c9a878; --sim-soft: #3a3226;
+    --proto: #9da493; --proto-soft: #2a2e27; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141612; --surface: #1c1f1a; --ink: #e6e8e1; --muted: #9da493; --line: #31352d;
+  --tan: #c9a878; --tan-soft: #3a3226; --ok: #7fcf98; --ok-soft: #1f3326; --sim: #c9a878; --sim-soft: #3a3226;
+  --proto: #9da493; --proto-soft: #2a2e27; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--body); line-height: 1.5; }
+.wrap {
+  max-width: 1240px; margin: 0 auto; padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 24px;
+}
+header { display: grid; gap: 6px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--tan); }
+h1 { font-family: var(--display); font-weight: 600; font-size: clamp(28px, 5vw, 40px); line-height: 1.1; margin: 0; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 66ch; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.toggle { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); cursor: pointer; }
+.toggle input { accent-color: var(--tan); width: 16px; height: 16px; }
+.toggle input:focus-visible { outline: 2px solid var(--tan); outline-offset: 2px; }
+.snap { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
+.face { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.face .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; justify-content: space-between; }
+.face h2 { font-family: var(--display); font-weight: 600; font-size: 21px; margin: 0; }
+.badge { font-family: var(--mono); font-size: 12px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.badge.ok { color: var(--ok); background: var(--ok-soft); }
+.badge.sim { color: var(--sim); background: var(--sim-soft); }
+.badge.proto { color: var(--proto); background: var(--proto-soft); }
+.face .sub { margin: 0; font-size: 14px; color: var(--muted); }
+
+/* The watch: skin 361 x 463, screen 176 x 176 at (90, 138) under its window. */
+.watch { position: relative; width: 100%; max-width: 420px; justify-self: center; aspect-ratio: 361 / 463; }
+.watch .screenbox, .watch .zonebox { position: absolute; left: calc(90 / 361 * 100%); top: calc(138 / 463 * 100%); width: calc(176 / 361 * 100%); aspect-ratio: 1; }
+.watch .screenbox { background: var(--lcd); }
+.watch canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.watch .skin { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.watch .zonebox { pointer-events: none; }
+.watch.bare { aspect-ratio: 1; }
+.watch.bare .screenbox, .watch.bare .zonebox { left: 0; top: 0; width: 100%; }
+.watch.bare .screenbox { border-radius: 6px; outline: 6px solid var(--tan-soft); }
+.watch.bare .skin { display: none; }
+.zonebox svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.z { fill: none; stroke-width: .8; stroke-dasharray: 2.4 1.6; }
+.z-round { stroke: var(--zone-round); } .z-top { stroke: var(--zone-top); } .z-low { stroke: var(--zone-low); }
+.legend { display: inline-flex; gap: 14px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border: 2px dashed; margin-right: 6px; vertical-align: -2px; }
+.legend .l-round { border-color: var(--zone-round); border-radius: 50%; } .legend .l-top { border-color: var(--zone-top); } .legend .l-low { border-color: var(--zone-low); }
+
+.map { margin: 0; display: grid; gap: 4px; font-size: 14px; }
+.map div { display: grid; grid-template-columns: 9.5em 1fr; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.map dt { color: var(--muted); } .map dd { margin: 0; font-weight: 500; }
+.live { font-family: var(--mono); font-size: 12px; color: var(--muted); min-height: 1.5em; }
+
+.steps { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 16px; }
+.steps > h2 { font-family: var(--display); font-weight: 600; font-size: 22px; margin: 0; }
+.steps > p { margin: 0; color: var(--muted); max-width: 72ch; }
+.steprow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 16px; }
+.step { margin: 0; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.step .px { display: block; width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated; background: var(--lcd); border-radius: 4px; outline: 4px solid var(--tan-soft); }
+.step h3 { font-family: var(--display); font-weight: 600; font-size: 16px; margin: 4px 0 0; }
+.step .n { font-family: var(--mono); font-size: 12px; color: var(--tan); margin-right: 6px; }
+.step p { margin: 0; font-size: 14px; color: var(--muted); }
+.step.final .px { outline-color: var(--tan); }
+.metric { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+.notes { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 10px; }
+.notes h2 { font-family: var(--display); font-weight: 600; font-size: 18px; margin: 0; }
+.notes ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 74ch; }
+@media (prefers-reduced-motion: reduce) { .live { display: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Instinct 2X Solar Tactical · 176×176 · 1 біт</span>
+    <h1>Панель циферблатів</h1>
+    <p class="lede">Кожен циферблат тут намальовано наживо з його власних шрифтів і значків, за тим самим кодом, що й на годиннику. Час, секунди, схід і захід сонця справжні. Готові циферблати показують справжні погоду й тривогу на момент останнього оновлення сторінки, а прототипи раз на кілька секунд беруть випадковий стан, щоб було видно всю графіку.</p>
+  </header>
+
+  <div class="controls">
+    <label class="toggle" for="show-skin"><input type="checkbox" id="show-skin" checked> Скін годинника</label>
+    <label class="toggle" for="show-zones"><input type="checkbox" id="show-zones"> Межі зон</label>
+    <label class="toggle" for="pause"><input type="checkbox" id="pause"> Зупинити зміну станів</label>
+    <span class="legend" id="legend" hidden>
+      <span><i class="l-round"></i>кругла Ø62</span>
+      <span><i class="l-top"></i>верхня: рядки 0–35</span>
+      <span><i class="l-low"></i>під лінією: рядки 131–155</span>
+    </span>
+  </div>
+  <p class="snap" id="snap"></p>
+
+  <section class="grid" id="faces"></section>
+
+  <section class="steps" aria-labelledby="steps-h">
+    <h2 id="steps-h">Як стоковий циферблат для bonoos став 1-бітним</h2>
+    <p>Знімок циферблатів Instinct 3 Solar — WebP, зроблений з JPEG і зменшений, пікселів екрана в ньому вже немає. Нижче — як із нього відновлено екран 176×176 (<code>tools/trace/rescaled_render.py</code>).</p>
+    <div class="steprow">
+      <figure class="step"><img class="px" src="screens/recon-src.png" width="161" height="161" alt="Шматок знімка 161 на 161 піксель, краї розмиті"><h3><span class="n">1</span>Джерело</h3><p>161×161 піксель, 0,916 пікселя знімка на піксель екрана: краї сірі, дрібна штриховка злилася в сіре.</p></figure>
+      <figure class="step"><img class="px" src="screens/recon-grey.png" width="176" height="176" alt="Перерахунок у сітку 176 на 176, у відтінках сірого"><h3><span class="n">2</span>Сітка екрана</h3><p>Масштаб і зсув підібрано так, щоб краї ліній лягли на межі пікселів. Центр білого диска — (144, 31), як у віконця 2X. Сім лівих стовпців обрізані.</p></figure>
+      <figure class="step"><img class="px" src="screens/recon-plain.png" width="176" height="176" alt="Простий поріг"><h3><span class="n">3</span>Простий поріг</h3><p>Текст чистий, але штриховка «38» розсипається на шум, крапкові смуги зникають, похила лінія стає пунктиром.</p></figure>
+      <figure class="step"><img class="px" src="screens/recon-mask.png" width="176" height="176" alt="Помаранчевим позначено штриховку"><h3><span class="n">4</span>Де штриховка</h3><p>Рівно-сірі плями щонайменше 3 px завтовшки, що не є краєм літери чи тонкою лінією.</p></figure>
+      <figure class="step final"><img class="px" src="screens/recon-best.png" width="176" height="176" alt="Найкращий результат"><h3><span class="n">5</span>Найкраще, що вийшло</h3><p>Поріг для тексту, тонкі лінії по гребеню яскравості, сірі плями — справжнім візерунком: шаха 1×1 у «38», крапки через піксель у смугах.</p></figure>
+    </div>
+    <p class="metric">Перевірка: результат, зменшений назад до розміру знімка, відрізняється від нього в середньому на 14 зі 255 (простий поріг — на 25).</p>
+  </section>
+
+  <section class="notes">
+    <h2>Що варто знати</h2>
+    <ul>
+      <li>Готові циферблати показують справжній стан тривоги з нашого сервісу і погоду з Open-Meteo на момент оновлення сторінки (час знімка вгорі). Сторінка сама в інтернет не ходить і токена не має, тому між оновленнями цей стан не змінюється.</li>
+      <li>Пульс і кроки на всіх циферблатах умовні.</li>
+      <li>Кругла тривога — ваш набір <code>inverse/</code> (чорне на білому диску), 62×62, той самий файл, що на годиннику.</li>
+      <li>Варіант 1 тепер теж з круглою тривогою з нового набору. Погода під лінією зменшена до 18 px.</li>
+      <li>bonoos: великі цифри 0, 3 і 8 узято зі знімка, решту добудовано з нашого шрифту годин у тій самій комірці 24×52. Дата написана нашим системним шрифтом (на знімку інший, на рядок вищий). Погода, батарея і серце на ньому нерухомі: це частини стокового циферблата, для яких немає інших станів.</li>
+      <li>Скін закриває краї екрана так само, як у симуляторі. На годиннику кругле віконце сидить приблизно на 2 px нижче.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+const ASSETS = __ASSETS__;
+const SNAP = __SNAPSHOT__;
+const N = 176;
+
+// ------------------------------------------------------------- sprites
+const decoded = new Map();
+function dec(s) {           // "." transparent -> 0, "1" white -> 1, "0" black -> 2
+  let d = decoded.get(s);
+  if (!d) {
+    d = new Uint8Array(s.d.length);
+    for (let i = 0; i < s.d.length; i++) { const c = s.d.charCodeAt(i); d[i] = c === 49 ? 1 : c === 48 ? 2 : 0; }
+    decoded.set(s, d);
+  }
+  return d;
+}
+class Screen {
+  constructor() { this.p = new Uint8Array(N * N); }
+  clear() { this.p.fill(0); }
+  set(x, y, white) { if (x >= 0 && y >= 0 && x < N && y < N) this.p[y * N + x] = white ? 1 : 0; }
+  rect(x, y, w, h, white = true) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, white); }
+  hspan(a, b, y) { if (a > b) [a, b] = [b, a]; this.rect(a, y, b - a + 1, 1); }
+  blit(s, x, y) {
+    const d = dec(s);
+    for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) {
+      const v = d[j * s.w + i];
+      if (v) this.set(x + i, y + j, v === 1);
+    }
+  }
+  // glyph ink in `white` (true) or black; the rest of the glyph box is left alone.
+  // The device draws a custom (.fnt) font one row below the given y (font.dy).
+  text(font, str, x, y, white = true) {
+    y += font.dy || 0;
+    for (const ch of str) {
+      const g = font.g[ch];
+      if (!g) continue;
+      const d = dec(g);
+      for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) if (d[j * g.w + i] === 1) this.set(x + i, y + (g.yo || 0) + j, white);
+      x += g.adv;
+    }
+  }
+  paint(ctx) {
+    const img = ctx.createImageData(N, N);
+    for (let i = 0; i < N * N; i++) { const v = this.p[i] ? 255 : 0; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+  }
+}
+const F = ASSETS.fonts, I = ASSETS.icons;
+const width = (font, str) => [...str].reduce((w, ch) => w + (font.g[ch] ? font.g[ch].adv : 0), 0);
+function inkSpan(font, str) {      // first and last inked column of a string drawn at x = 0
+  let x = 0, lo = Infinity, hi = -Infinity;
+  for (const ch of str) {
+    const g = font.g[ch]; if (!g) continue;
+    const d = dec(g);
+    for (let i = 0; i < g.w; i++) for (let j = 0; j < g.h; j++) if (d[j * g.w + i] === 1) { lo = Math.min(lo, x + i); hi = Math.max(hi, x + i); break; }
+    x += g.adv;
+  }
+  return [lo, hi];
+}
+const pad2 = n => String(n).padStart(2, "0");
+const DOW = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+// --------------------------------------------------------- sun and day
+// Snapshot events in epoch seconds; outside the snapshot's two weeks they repeat by whole days.
+const SUN = (SNAP && SNAP.sun) || [];
+function sunEvents(t) {
+  if (!SUN.length) return [];
+  const first = SUN[0][0], last = SUN[SUN.length - 1][0];
+  let shift = 0;
+  if (t > last - 86400) shift = Math.ceil((t - (last - 86400)) / 86400) * 86400;
+  if (t < first + 86400) shift = -Math.ceil((first + 86400 - t) / 86400) * 86400;
+  return SUN.map(([e, r]) => [e + shift, r]);
+}
+function isDay(ev, t) {
+  if (!ev.length) return true;
+  let res = !ev[0][1];
+  for (const [e, r] of ev) { if (e <= t) res = r; else break; }
+  return res;
+}
+
+// ------------------------------------------------- Tactical HR (BioFaceView)
+const SYM = ["offline", "clear", "partial", "air", "drone", "ballistic", "cruise", "missile", "mig", "strategic",
+  "tactical", "bomb", "aa", "shelling", "street", "chemical", "nuclear"];
+const SYM_AIR = 3;
+const WX = ["clear_day", "clear_night", "partly_day", "partly_night", "cloudy", "rain", "snow", "thunder", "fog"];
+// the round window's white disc as fillCircle(144, 31, 31) draws it, rows 0..62
+const DISC = [[139,149],[135,153],[132,156],[130,158],[128,160],[127,161],[126,162],[124,164],[123,165],[122,166],[121,167],[120,168],[120,168],[119,169],[118,170],[117,171],[117,171],[116,172],[116,172],[115,173],[115,173],[115,173],[114,174],[114,174],[114,174],[114,174],[113,175],[113,175],[113,175],[113,175],[113,175],[113,175],[113,175],[113,175],[113,175],[113,175],[113,175],[114,174],[114,174],[114,174],[114,174],[115,173],[115,173],[115,173],[116,172],[116,172],[117,171],[117,171],[118,170],[119,169],[120,168],[120,168],[121,167],[122,166],[123,165],[124,164],[126,162],[127,161],[128,160],[130,158],[132,156],[135,153],[139,149]];
+
+function corner(s, x, y, sx, sy) {
+  s.hspan(x + 6 * sx, x + 13 * sx, y);
+  s.hspan(x + 5 * sx, x + 13 * sx, y + sy);
+  for (let k = 0; k < 5; k++) s.hspan(x + (4 - k) * sx, x + (6 - k) * sx, y + (2 + k) * sy);
+  for (let k = 7; k < 14; k++) s.hspan(x, x + sx, y + k * sy);
+}
+function secondsFrame(s) {
+  for (let k = 0; k < 6; k++) s.hspan(69, 75 - k, 59 + k);
+  s.hspan(79, 105, 61); s.rect(105, 61, 1, 27); s.rect(71, 86, 35, 2); s.rect(71, 69, 2, 19);
+  for (let k = 0; k < 7; k++) s.hspan(72 + k, 73 + k, 68 - k);
+}
+function dayBar(s, ev, t) {
+  const MID = 121, HALF = 46, Y = 93, SPP = 909;
+  s.rect(MID, Y - 3, 2, 10);
+  if (!ev.length) { s.rect(MID - 1 - HALF, Y + 1, HALF, 2); s.rect(MID + 3, Y + 1, HALF, 2); return; }
+  for (const side of [-1, 1]) {
+    let prev = null, runStart = 0;
+    for (let i = 0; i <= HALF; i++) {
+      const d = i < HALF ? isDay(ev, t + side * (i + 2) * SPP) : null;
+      if (prev !== null && d !== prev) {
+        const len = i - runStart - (d === null ? 0 : 1);
+        if (len > 0) {
+          const x0 = side > 0 ? MID + 3 + runStart : MID - 1 - runStart - len;
+          if (prev) s.rect(x0, Y, len, 4);
+          else for (let x = x0; x < x0 + len; x++) { const ph = x % 3; s.set(x, Y + ph, true); if (ph === 0) s.set(x, Y + 3, true); }
+        }
+        runStart = i;
+      }
+      if (prev === null || d !== prev) prev = d;
+    }
+  }
+}
+function nextSun(ev, t) {
+  for (const [e, r] of ev) if (e > t) return [e, r];
+  return null;
+}
+// level 0 none, 1 yellow, 2 red; sym index into SYM
+function topAlert(s, fr) {
+  const lvl = ["neutral", "yellow", "red"][fr.level];
+  s.blit(I["a_radar_" + lvl], 34, 5);
+  const name = SYM[fr.sym];
+  s.blit(I[(fr.level === 2 ? "a_b_" : "a_s_") + name], fr.level === 2 ? 62 : 65, 5);
+}
+function roundAlert(s, fr) {
+  const name = SYM[fr.sym];
+  const key = "r_" + name + "_" + ["n", "y", "r"][fr.level];
+  s.blit(I[key] || I["r_offline_n"], 113, 0);
+}
+function weatherKind(wx, day) {        // day/night variants follow the sun
+  let k = wx.kind;
+  if (k === 0 || k === 1) k = day ? 0 : 1;
+  if (k === 2 || k === 3) k = day ? 2 : 3;
+  return k;
+}
+const tempStr = wx => (wx.temp === null ? "--" : Math.round(wx.temp) + "°");
+
+// layout: {round: "weather"|"alert", top: "alert"|"weather"|"date", low: "date"|"weather18"}
+function tactical(s, layout, st) {
+  s.clear();
+  const now = st.now, t = Math.floor(now.getTime() / 1000);
+  const ev = sunEvents(t);
+  const day = isDay(ev, t);
+  // sun event and its icon
+  const nx = nextSun(ev, t);
+  let sunText = "----";
+  if (nx) { const d = new Date(nx[0] * 1000); sunText = pad2(d.getHours()) + pad2(d.getMinutes()); }
+  if (F.glance) s.text(F.glance, sunText, 112, 106 - 7);
+  s.blit(I[!nx || nx[1] ? "sunrise" : "sunset"], 93, 108);
+  // date
+  const date = DOW[now.getDay()] + " " + now.getDate();
+  if (layout.low === "date" && F.small) s.text(F.small, date, 122 - Math.floor(width(F.small, date) / 2), 135 - 6);
+  s.rect(73, 129, 98, 1);
+  // time
+  s.text(F.hours, pad2(now.getHours()), 16, 46);
+  s.rect(15, 94, 46, 1);
+  s.text(F.minutes, pad2(now.getMinutes()), 16, 102);
+  corner(s, 7, 36, 1, 1); corner(s, 68, 36, -1, 1); corner(s, 7, 152, 1, -1); corner(s, 68, 152, -1, -1);
+  secondsFrame(s);
+  dayBar(s, ev, t);
+  const wk = st.wx.kind === null ? -1 : weatherKind(st.wx, day);
+  const temp = tempStr(st.wx);
+  if (layout.round === "weather") {
+    DISC.forEach(([a, b], y) => s.hspan(a, b, y));
+    if (wk >= 0) s.blit(I["w_" + WX[wk]], 121, 7);
+    s.text(F.temp, temp, 144 + 2 - Math.floor((width(F.temp, temp) - 2) / 2), 33, false);
+  } else {
+    roundAlert(s, st.alert);
+  }
+  if (layout.top === "weather" && F.glance) {
+    // the window's icon lit, the temperature in the seconds' font on the icon's bottom row
+    const icon = wk >= 0 ? I["wl_" + WX[wk]] : null;
+    const lead = temp[0] === "1" ? 3 : temp[0] === "4" ? 0 : 1;
+    const iw = icon ? icon.w : 0, gap = icon ? 5 : 0, tw = width(F.glance, temp) - lead - 1;
+    let x0 = 31 + Math.floor(((100 - 31 + 1) - (iw + gap + tw)) / 2);
+    if (x0 < 31) x0 = 31;
+    s.text(F.glance, temp, x0 + iw + gap - lead, 7 + 22 - 18 - 7);
+    if (icon) s.blit(icon, x0, 7);
+  } else if (layout.top === "alert") {
+    topAlert(s, st.alert);
+  } else if (layout.top === "date" && F.small) {
+    // Variant 1: centred in the span the bezel and the ring leave over rows 11..24
+    const [lo, hi] = inkSpan(F.small, date);
+    const x0 = 26 + Math.floor(((101 - 26 + 1) - (hi - lo + 1)) / 2);
+    s.text(F.small, date, x0 - lo, 11 - 6);
+  }
+  if (layout.low === "weather18") {
+    const icon = wk >= 0 ? I["w18_" + WX[wk]] : null;
+    const iw = icon ? icon.w : 0, gap = icon ? 5 : 0;
+    const t18 = F.temp18, tw = width(t18, temp) - 2;
+    const x = 122 - Math.floor((iw + gap + tw) / 2);
+    if (icon) s.blit(icon, x, 135);
+    s.text(t18, temp, x + iw + gap, 135);
+  }
+  // live layer
+  s.blit(I.heart, 30, 158);
+  s.blit(I.steps, 80, 158);
+  const hr = String(st.hr);
+  s.text(F.hr, hr, 59 - Math.floor((width(F.hr, hr) - 2) / 2), 157);
+  s.text(F.hr, String(st.steps), 103, 157);
+  if (F.glance) s.text(F.glance, pad2(now.getSeconds()), 81, 65 - 7);
+}
+
+// ---------------------------------------------------------------- bonoos
+const B = ASSETS.bonoos;
+function bonoos(s, st) {
+  s.clear();
+  s.blit(B.base, 0, 0);
+  const now = st.now;
+  const hh = pad2(now.getHours()), mm = pad2(now.getMinutes());
+  const put = (ch, x, outlined) => {
+    const g = B.digits[ch], d = dec(g);
+    for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
+      if (d[j * g.w + i] !== 1) continue;
+      const X = x + i, Y = B.digitY + j;
+      if (outlined) {
+        let edge = false;
+        for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const ii = i + dx, jj = j + dy;
+          if (ii < 0 || jj < 0 || ii >= g.w || jj >= g.h || d[jj * g.w + ii] !== 1) { edge = true; break; }
+        }
+        if (!edge && (X + Y) % 2 !== 1) continue;
+      }
+      s.set(X, Y, true);
+    }
+  };
+  put(hh[0], B.cells.h0, false); put(hh[1], B.cells.h1, false);
+  put(mm[0], B.cells.m0, true); put(mm[1], B.cells.m1, true);
+  if (F.small) {
+    const date = DOW[now.getDay()] + " " + now.getDate();
+    const [lo, hi] = inkSpan(F.small, date);
+    const [bx0, by0, bx1] = B.dateBox;
+    const x0 = Math.round((bx0 + bx1) / 2 - (hi - lo + 1) / 2);
+    s.text(F.small, date, x0 - lo, by0 - 6);
+  }
+  roundAlert(s, st.alert);
+  s.rect(0, 0, 7, N, false);          // not in the picture
+}
+
+// ---------------------------------------------------------------- states
+function frameOf(a) {
+  if (!a || typeof a.s !== "string") return { level: 0, sym: 0 };
+  if (a.s === "N") return { level: 0, sym: 1 };
+  if (a.s === "Y" || a.s === "R") {
+    const i = SYM.indexOf(a.k || "");
+    return { level: a.s === "R" ? 2 : 1, sym: i >= SYM_AIR ? i : SYM_AIR };
+  }
+  return { level: 0, sym: 0 };
+}
+const FRAMES = [{ level: 0, sym: 0 }, { level: 0, sym: 1 }];
+for (let i = SYM_AIR; i < SYM.length; i++) FRAMES.push({ level: 1, sym: i }, { level: 2, sym: i });
+const pick = a => a[Math.floor(Math.random() * a.length)];
+function randomState() {
+  return { alert: pick(FRAMES), wx: { kind: Math.floor(Math.random() * 9), temp: Math.floor(Math.random() * 51) - 15 } };
+}
+const REAL = {
+  alert: frameOf(SNAP && SNAP.alert),
+  wx: SNAP && SNAP.weather ? { kind: SNAP.weather.kind, temp: SNAP.weather.temp } : { kind: null, temp: null },
+};
+const ALERT_WORDS = (fr) => fr.level === 0 ? (fr.sym === 1 ? "тривоги немає" : "немає даних")
+  : (fr.level === 2 ? "червоний рівень, " : "жовтий рівень, ") + SYM[fr.sym];
+
+// ---------------------------------------------------------------- faces
+const FACES = [
+  { id: "now", name: "Tactical HR · погода у віконці", badge: ["ok", "на годиннику"], real: true,
+    sub: "Збірка з налаштуваннями, 16 листопада. Так циферблат виглядає без змін у меню.",
+    layout: { round: "weather", top: "alert", low: "date" }, zones: true,
+    map: [["Кругле віконце", "погода"], ["Верхній блок", "тривога"], ["Під лінією", "дата"]] },
+  { id: "v2", name: "Tactical HR · тривога у віконці", badge: ["ok", "на годиннику"], real: true,
+    sub: "Колишній Варіант 2. Та сама збірка: Customize → Round window: Alert, Top block: Weather.",
+    layout: { round: "alert", top: "weather", low: "date" }, zones: true,
+    map: [["Кругле віконце", "тривога, новий круглий набір"], ["Верхній блок", "погода"], ["Під лінією", "дата"]] },
+  { id: "v1", name: "Варіант 1 · дата вгорі", badge: ["proto", "прототип"], real: false,
+    sub: "Макет: випадкові стани тривоги й погоди.",
+    layout: { round: "alert", top: "date", low: "weather18" }, zones: true,
+    map: [["Кругле віконце", "тривога, новий круглий набір"], ["Верхній блок", "дата"], ["Під лінією", "погода, 18 px"]] },
+  { id: "bonoos", name: "bonoos", badge: ["proto", "прототип"], real: false, bonoos: true,
+    sub: "Стоковий Instinct 3 Solar, відновлений зі знімка: у кільці наша тривога, внизу батарея.",
+    map: [["Кругле віконце", "тривога, новий круглий набір"], ["Вгорі ліворуч", "погода і дата, як у стоковому"], ["Унизу", "батарея замість сходу й заходу"]] },
+];
+const ZONE_SVG =
+  '<circle class="z z-round" cx="144.5" cy="31.5" r="31.5"/>' +
+  '<polygon class="z z-top" points="112,0 112,3 109,6 109,7 107,9 107,10 106,11 106,12 105,13 105,14 104,15 104,17 103,18 103,20 102,21 102,24 101,25 101,36 5,36 5,34 7,32 7,31 10,28 10,27 14,23 14,22 22,14 24,13 27,10 29,9 31,7 33,6 34,5 38,3 41,0"/>' +
+  '<polygon class="z z-low" points="73,131 171,131 171,140 164,150 160,156 73,156"/>';
+
+const host = document.getElementById("faces");
+const views = [];
+for (const f of FACES) {
+  if (f.bonoos && !B) continue;
+  const fig = document.createElement("figure");
+  fig.className = "face";
+  fig.innerHTML =
+    '<figcaption class="head"><h2></h2><span class="badge"></span></figcaption><p class="sub"></p>' +
+    '<div class="watch"><div class="screenbox"><canvas width="176" height="176"></canvas></div>' +
+    '<img class="skin" alt="" src="skin.png" width="361" height="463">' +
+    (f.zones ? '<div class="zonebox" hidden><svg viewBox="0 0 176 176" aria-hidden="true">' + ZONE_SVG + '</svg></div>' : '') +
+    '</div><dl class="map"></dl><p class="live" aria-live="off"></p>';
+  fig.querySelector("h2").textContent = f.name;
+  const b = fig.querySelector(".badge"); b.classList.add(f.badge[0]); b.textContent = f.badge[1];
+  fig.querySelector(".sub").textContent = f.sub;
+  const cv = fig.querySelector("canvas");
+  cv.setAttribute("role", "img"); cv.setAttribute("aria-label", f.name + ": екран годинника");
+  const dl = fig.querySelector(".map");
+  for (const [k, v] of f.map) { const d = document.createElement("div"); d.innerHTML = "<dt></dt><dd></dd>"; d.firstChild.textContent = k; d.lastChild.textContent = v; dl.appendChild(d); }
+  host.appendChild(fig);
+  views.push({ f, ctx: cv.getContext("2d"), screen: new Screen(), live: fig.querySelector(".live"),
+    state: f.real ? REAL : randomState(), hr: 64 + Math.floor(Math.random() * 10) });
+}
+
+let paused = false, lastRotate = 0;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function tick() {
+  const now = new Date();
+  const rotate = !paused && !reduced && now.getTime() - lastRotate >= 4000;
+  if (rotate) lastRotate = now.getTime();
+  for (const v of views) {
+    if (!v.f.real && rotate) v.state = randomState();
+    if (now.getSeconds() % 5 === 0) v.hr = Math.max(55, Math.min(95, v.hr + Math.floor(Math.random() * 5) - 2));
+    const steps = Math.floor((now.getHours() * 60 + now.getMinutes()) * 7.3);
+    const st = { now, alert: v.state.alert, wx: v.state.wx, hr: v.hr, steps };
+    if (v.f.bonoos) bonoos(v.screen, st); else tactical(v.screen, v.f.layout, st);
+    v.screen.paint(v.ctx);
+    if (!v.f.real) v.live.textContent = "Зараз: " + ALERT_WORDS(st.alert) + ", " + tempStr(st.wx) + ", " + WX[weatherKind(st.wx, true)].replace("_day", "");
+  }
+}
+function schedule() { tick(); setTimeout(schedule, 1000 - (Date.now() % 1000) + 5); }
+schedule();
+
+// snapshot line
+const snapEl = document.getElementById("snap");
+if (SNAP && SNAP.takenAt) {
+  const d = new Date(SNAP.takenAt * 1000);
+  const wxWords = ["ясно", "ясно", "мінлива хмарність", "мінлива хмарність", "хмарно", "дощ", "сніг", "гроза", "туман"];
+  snapEl.textContent = "Справжні дані станом на " + d.toLocaleDateString("uk-UA", { day: "numeric", month: "long" }) + ", " +
+    pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ": " + ALERT_WORDS(REAL.alert) +
+    (SNAP.weather ? ", " + SNAP.weather.temp + "°, " + wxWords[SNAP.weather.kind] : "") + ".";
+}
+
+document.getElementById("show-skin").addEventListener("change", e =>
+  document.querySelectorAll(".watch").forEach(w => w.classList.toggle("bare", !e.target.checked)));
+document.getElementById("show-zones").addEventListener("change", e => {
+  document.querySelectorAll(".zonebox").forEach(z => z.hidden = !e.target.checked);
+  document.getElementById("legend").hidden = !e.target.checked;
+});
+document.getElementById("pause").addEventListener("change", e => { paused = e.target.checked; });
+</script>
