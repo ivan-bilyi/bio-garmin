@@ -22,7 +22,10 @@ if [ "${1:-}" = "--fetch-log" ]; then
 fi
 
 [ -f "$PRG" ] || { echo "no build: run tools/build.sh" >&2; exit 1; }
-cp "$PRG" "$apps/$WATCH_PRG_NAME"
+# -X: no extended attributes, so macOS writes no "._" file next to the app. A "._" file left by a
+# cut-off copy is taken for an app by the watch, which logs a signature failure for it.
+find /Volumes/GARMIN -name '._*' -delete 2>/dev/null || true
+cp -X "$PRG" "$apps/$WATCH_PRG_NAME"
 if [ "${1:-}" = "--log" ]; then : > "$apps/LOGS/TACTHR.TXT"; else rm -f "$apps/LOGS/TACTHR.TXT" "$apps/LOGS/TACTHR.BAK"; fi
 sync
 cmp "$PRG" "$apps/$WATCH_PRG_NAME" || { echo "VERIFY FAILED: copy differs" >&2; exit 1; }

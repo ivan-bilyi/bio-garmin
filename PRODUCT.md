@@ -40,6 +40,12 @@ One user, one watch. It is not published to the Connect IQ store.
   The stock face has a heart rate graph there and the steps at the top.
 - The top-left corner shows the alert state instead of the steps. An answer older than 12 minutes,
   or none, is shown as "unknown".
+- Two slots can be set in the face's own menu on the watch (Customize in the face list): the round
+  window and the top block above the hours frame each show either the weather or the alert. By
+  default they are as above, weather in the window and the alert on top. The alert in the window is
+  one picture from Ivan's round set, a ring with the level's sector and the threat's silhouette. The
+  weather on top is the window's icon lit on black with the temperature in the font of the seconds
+  and the sun time (18 px digits) on the icon's bottom row, centred by their ink in the visible span.
 - The half-tone of the minute digits and of the night part of the bar is lighter than stock
   (one lit pixel in three instead of one in two), at Ivan's request.
 - The time column (brackets, digits, hairline, heart) is centred on one vertical axis; on the stock

@@ -7,6 +7,8 @@
 #                             (200 ok; 1 no address, 2 no stored position, 3 phone not connected; other = Connect IQ / HTTP code)
 #   tools/build.sh --demo-weather   temporary build that cycles ten weather states and temperatures, 3 s each
 #   tools/build.sh --demo     temporary build that cycles every alert frame, 5 s each (never commit a deploy of it as the real thing)
+#   SLOTS=alert,weather tools/build.sh   temporary build whose round window and top block show these, whatever the
+#                             settings say (round first; weather or alert): how the simulator is made to show a layout
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 [ -x "$CIQ_SDK/bin/monkeyc" ] || { echo "Connect IQ SDK not found under $CIQ_HOME/sdk (see CLAUDE.md § Toolchain)" >&2; exit 1; }
@@ -25,6 +27,9 @@ wx=false
 [ "${1:-}" = "--demo-weather" ] && wx=true
 # ALERT_CONF=local/other.conf picks another file (e.g. the test token instead of the device token).
 conf="${ALERT_CONF:-local/alert.conf}"
+slot() { case "$1" in weather) echo 0;; alert) echo 1;; "") echo -1;; *) echo "SLOTS: weather or alert, not '$1'" >&2; exit 1;; esac; }
+slots="${SLOTS:-}"
+round_slot="$(slot "${slots%%,*}")"; top_slot="$(slot "${slots#*,}")"
 if [ -f "$conf" ]; then
   url="$(sed -n 's/^URL=//p' "$conf" | head -1)"
   token="$(sed -n 's/^TOKEN=//p' "$conf" | head -1)"
@@ -41,6 +46,8 @@ module Config {
     const DEMO_ALERTS = $demo;
     const DIAG = $diag;
     const DEMO_WEATHER = $wx;
+    const ROUND_SLOT = $round_slot;     // -1: as the settings say
+    const TOP_SLOT = $top_slot;
 }
 MC
 rm -rf resources/local

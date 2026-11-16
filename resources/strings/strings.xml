@@ -1,3 +1,7 @@
 <strings>
     <string id="AppName">Tactical HR</string>
+    <string id="RoundSlot">Round window</string>
+    <string id="TopSlot">Top block</string>
+    <string id="Weather">Weather</string>
+    <string id="Alert">Alert</string>
 </strings>

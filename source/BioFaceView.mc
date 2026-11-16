@@ -12,8 +12,10 @@ import Toybox.WatchUi;
 import Toybox.Weather;
 
 // Recreation of the Instinct 2X stock face with two changes: the bottom row
-// shows heart rate and steps as numbers, and the top-left corner shows the
-// air-raid alert state.
+// shows heart rate and steps as numbers, and the face shows the air-raid alert
+// state. Two slots, set in the face's menu (BioFaceSettings.mc), hold either the
+// weather or the alert: the round window (stock: weather) and the top block
+// above the hours frame (by default the alert).
 //
 // Coordinates were traced from a photo of the stock face (176 x 176).
 // Everything that changes at most once a minute is rendered into an
@@ -42,6 +44,15 @@ class BioFaceView extends WatchUi.WatchFace {
     const ALERT_Y = 5;
     const ALERT_W = 75;
     const ALERT_H = 25;
+    const SLOT_WEATHER = 0;      // what a slot holds (app properties RoundSlot, TopSlot)
+    const SLOT_ALERT = 1;
+    // Weather in the top block: the round window's icon lit on black and the temperature in
+    // the seconds' font, centred together in the part of rows 7..28 the bezel and the window's
+    // ring leave visible.
+    const TOP_WX_Y = 7;
+    const TOP_L = 31;            // first and last visible column over those rows
+    const TOP_R = 100;
+    const TOP_GAP = 5;           // between icon and temperature
     const SYM_OFFLINE = 0;       // alert symbols, see alertSymbolId()
     const SYM_CLEAR = 1;
     const SYM_AIR = 3;           // first symbol that has a level (and a red badge)
@@ -51,8 +62,7 @@ class BioFaceView extends WatchUi.WatchFace {
     // Alert polling. The platform allows one background run per 5 minutes, so the
     // budget is kept free for the moment it matters: while there is no alert the
     // watch polls rarely and a new phone notification asks for a run at once.
-    const POLL_CALM = 900;       // steady interval while the state is "no alert"
-    const POLL_ACTIVE = 300;     // steady interval during an alert or while unknown
+    // The periods themselves are in AlertPoll (AlertService.mc), shared with the run.
     const URGENT_HOLD = 600;     // keep the short period this long after a notification
     const ALERT_AGE_SLACK = 420; // an answer older than its poll interval plus this is "unknown"
     const SECONDS_LINGER = 20;   // seconds stay this long after the watch dozes off
@@ -70,6 +80,17 @@ class BioFaceView extends WatchUi.WatchFace {
     private var mSunIconUp as Boolean?;
     private var mWeatherIcon as BitmapResource?;
     private var mWeatherIconId as ResourceId?;
+    private var mWeatherLit as BitmapResource?;     // the same icon lit, for the top block
+    private var mWeatherLitId as ResourceId?;
+    private var mTopWxX as Number = 0;
+    private var mWxTemp as String = "--";           // weather of the last static render
+    private var mWxKind as Number = -1;             // index into weatherIds(), -1 = no data
+    private var mRoundSlot as Number = 0;           // SLOT_*
+    private var mTopSlot as Number = 1;
+    private var mSubX as Number = 113;              // the round window's box
+    private var mSubY as Number = 0;
+    private var mRoundAlert as BitmapResource?;     // round window: the alert picture
+    private var mRoundFrame as Number = -1;
 
     private var mBuf as BufferedBitmap?;      // cached static layer
     private var mBufMinute as Number = -1;
@@ -85,7 +106,6 @@ class BioFaceView extends WatchUi.WatchFace {
     private var mHistoryAt as Number = 0;     // epoch seconds of the last history read
     private var mAlertS as String = "U";      // last answer of the alert service, cached
     private var mAlertT as Number = 0;        // from storage (see loadAlert)
-    private var mPollPeriod as Number = 0;    // registered repeat period in seconds; 0 = none yet
     private var mUrgentAt as Number = 0;      // when a notification last asked for an early run
     private var mRunCode as Number = 0;       // result of the last background run (0 = none yet)
     private var mRuns as Number = 0;          // background runs since the face started
@@ -117,7 +137,15 @@ class BioFaceView extends WatchUi.WatchFace {
         mHrFont = WatchUi.loadResource(Rez.Fonts.Hr) as FontResource;
         mDemo = Config.DEMO_ALERTS;
         loadAlert();
-        if (mDemo) {
+        loadSettings();
+        if (WatchUi has :getSubscreen) {
+            var box = WatchUi.getSubscreen();
+            if (box != null) {
+                mSubX = box.x;
+                mSubY = box.y;
+            }
+        }
+        if (mDemo && mTopSlot == SLOT_ALERT) {
             // The demo changes the picture from partial updates, where loading a
             // resource costs seconds and stalls the watch: load every picture now.
             var pre = {} as Dictionary<ResourceId, BitmapResource>;
@@ -191,10 +219,18 @@ class BioFaceView extends WatchUi.WatchFace {
         if (mSunIcon != null) {
             dc.drawBitmap(93, 108, mSunIcon);
         }
-        if (mWeatherIcon != null) {
+        if (mRoundSlot == SLOT_WEATHER && mWeatherIcon != null) {
             dc.drawBitmap(WX_X, WX_Y, mWeatherIcon);
         }
-        drawAlert(dc);
+        if (mTopSlot == SLOT_WEATHER && mWeatherLit != null) {
+            dc.drawBitmap(mTopWxX, TOP_WX_Y, mWeatherLit);
+        }
+        if (mTopSlot == SLOT_ALERT) {
+            drawAlert(dc);
+        }
+        if (mRoundSlot == SLOT_ALERT) {
+            drawRoundAlert(dc);
+        }
         // a new notification on the phone may be the alert app: fetch as soon as allowed
         var notifications = System.getDeviceSettings().notificationCount;
         if (mNotifications >= 0 && notifications > mNotifications) {
@@ -214,6 +250,45 @@ class BioFaceView extends WatchUi.WatchFace {
         if (mSecondsShown) {
             drawSecondsValue(dc, clock.sec);
         }
+    }
+
+    // Back from the settings menu, or shown again: the slots may have changed.
+    function onShow() as Void {
+        loadSettings();
+        WatchUi.requestUpdate();
+    }
+
+    // Reads the slots (a build with SLOTS=... fixes them, see tools/build.sh), drops the
+    // pictures a slot no longer shows and redraws the static layer.
+    function loadSettings() as Void {
+        mRoundSlot = Config.ROUND_SLOT >= 0 ? Config.ROUND_SLOT : FaceSettings.get("RoundSlot", SLOT_WEATHER);
+        mTopSlot = Config.TOP_SLOT >= 0 ? Config.TOP_SLOT : FaceSettings.get("TopSlot", SLOT_ALERT);
+        if (Config.DIAG) {
+            mTopSlot = SLOT_ALERT;      // the diagnostic numbers live in the top block
+        }
+        if (mRoundSlot != SLOT_WEATHER) {
+            mWeatherIcon = null;
+            mWeatherIconId = null;
+        }
+        if (mTopSlot != SLOT_WEATHER) {
+            mWeatherLit = null;
+            mWeatherLitId = null;
+        }
+        if (mRoundSlot != SLOT_ALERT) {
+            mRoundAlert = null;
+            mRoundFrame = -1;
+        }
+        if (mTopSlot != SLOT_ALERT) {
+            mAlertRadar = null;
+            mAlertSymbol = null;
+            mAlertFrame = -1;
+        }
+        mBufMinute = -1;
+    }
+
+    // What the slots hold now (read by the unit tests): [round, top].
+    function slots() as Array<Number> {
+        return [mRoundSlot, mTopSlot];
     }
 
     function onExitSleep() as Void {
@@ -240,7 +315,7 @@ class BioFaceView extends WatchUi.WatchFace {
         if (!mSecondsShown) {
             return;
         }
-        if (mDemo && alertFrame() != mAlertDrawn) {
+        if (mDemo && mTopSlot == SLOT_ALERT && alertFrame() != mAlertDrawn) {
             dc.setClip(ALERT_X, ALERT_Y, ALERT_W, ALERT_H);
             dc.setColor(BG, BG);
             dc.clear();
@@ -272,10 +347,10 @@ class BioFaceView extends WatchUi.WatchFace {
     private function alertState() as String {
         var s = mAlertS;
         var age = Time.now().value() - mAlertT;
-        if (s.equals("N") && age <= POLL_CALM + ALERT_AGE_SLACK) {
+        if (s.equals("N") && age <= AlertPoll.CALM + ALERT_AGE_SLACK) {
             return s;
         }
-        if ((s.equals("Y") || s.equals("R")) && age <= POLL_ACTIVE + ALERT_AGE_SLACK) {
+        if ((s.equals("Y") || s.equals("R")) && age <= AlertPoll.ACTIVE + ALERT_AGE_SLACK) {
             return s;
         }
         return "U";
@@ -313,15 +388,19 @@ class BioFaceView extends WatchUi.WatchFace {
     }
 
     // Background runs come from one repeating registration whose period follows the
-    // state: POLL_CALM while there is no alert, POLL_ACTIVE otherwise. It is
-    // registered only when the period has to change. Re-registering every minute
-    // with a moment, as an earlier version did, kept the watch from ever starting
-    // a run (the simulator does not show this: there a run is started by hand).
-    // `urgent` (a new phone notification) shortens a calm period to POLL_ACTIVE
+    // state: AlertPoll.CALM while there is no alert, AlertPoll.ACTIVE otherwise. It
+    // is registered only when the period has to change (AlertPoll.ensure).
+    // Re-registering every minute with a moment, as an earlier version did, kept the
+    // watch from ever starting a run (the simulator does not show this: there a run
+    // is started by hand). The face sets the period on a minute change and after
+    // every background answer; the background run itself shortens it, because at
+    // night the face is not drawn for hours (AlertPoll.afterAnswer).
+    // `urgent` (a new phone notification) shortens a calm period to ACTIVE
     // until an answer taken after the notification arrives (see noteRun), or for
     // URGENT_HOLD seconds if none does. A failed run or an answer older than the
     // notification keeps the short period: the service may not have seen the
-    // alert yet. The platform starts a run as soon as its 5-minute rule allows.
+    // alert yet. A new period counts from the last run, so a notification more than
+    // 5 minutes after it brings a run at once.
     function scheduleAlertPoll(urgent as Boolean) as Void {
         if (!(Toybox has :Background)) {
             return;
@@ -330,19 +409,15 @@ class BioFaceView extends WatchUi.WatchFace {
         if (urgent) {
             mUrgentAt = now;
         }
-        var period = pollPeriod(now);
-        if (period != mPollPeriod) {
-            Background.registerForTemporalEvent(new Time.Duration(period));
-            mPollPeriod = period;
-        }
+        AlertPoll.ensure(pollPeriod(now));
     }
 
     // The repeat period the state asks for at `now` (epoch seconds).
     function pollPeriod(now as Number) as Number {
         if (alertState().equals("N") && now - mUrgentAt >= URGENT_HOLD) {
-            return POLL_CALM;
+            return AlertPoll.CALM;
         }
-        return POLL_ACTIVE;
+        return AlertPoll.ACTIVE;
     }
 
     // The element is a radar plus a symbol. Level: 0 none, 1 yellow, 2 red; it fills
@@ -422,6 +497,38 @@ class BioFaceView extends WatchUi.WatchFace {
         mAlertDrawn = frame;
     }
 
+    // The round window as one picture from Ivan's round set (tools/src/alert-round):
+    // the level is the ring's sector, the symbol sits in the middle. Transparent outside
+    // the window's circle. In a demo build it changes on full updates only.
+    private function drawRoundAlert(dc as Dc) as Void {
+        var frame = alertFrame();
+        if (frame != mRoundFrame || mRoundAlert == null) {
+            mRoundAlert = null;     // free the old picture before loading the new one
+            mRoundAlert = WatchUi.loadResource(roundAlertId(frame % 100, frame / 100)) as BitmapResource;
+            mRoundFrame = frame;
+        }
+        dc.drawBitmap(mSubX, mSubY, mRoundAlert);
+    }
+
+    // Same symbol order as alertSymbolId().
+    private function roundAlertId(sym as Number, level as Number) as ResourceId {
+        var d = Rez.Drawables;
+        if (level == 0) {
+            if (sym < SYM_AIR) {
+                return [d.ROfflineN, d.RClearN, d.RPartialN][sym];
+            }
+            return d.RAaN;
+        }
+        if (level == 2) {
+            return [d.RAirR, d.RDroneR, d.RBallisticR, d.RCruiseR, d.RMissileR, d.RMigR,
+                d.RStrategicR, d.RTacticalR, d.RBombR, d.RAaR, d.RShellingR, d.RStreetR,
+                d.RChemicalR, d.RNuclearR][sym - SYM_AIR];
+        }
+        return [d.RAirY, d.RDroneY, d.RBallisticY, d.RCruiseY, d.RMissileY, d.RMigY,
+            d.RStrategicY, d.RTacticalY, d.RBombY, d.RAaY, d.RShellingY, d.RStreetY,
+            d.RChemicalY, d.RNuclearY][sym - SYM_AIR];
+    }
+
     // Live value when the sensor reports one, else the newest history sample.
     // The history is read only when it is needed, at most once a minute.
     private function currentHr() as Number {
@@ -467,7 +574,13 @@ class BioFaceView extends WatchUi.WatchFace {
         drawTime(g, clock, is24);
         drawSecondsFrame(g);
         drawDayBar(g, now);
-        drawSubscreen(g, cond, now);
+        readWeather(cond, now);
+        if (mRoundSlot == SLOT_WEATHER) {
+            drawSubscreen(g);
+        }
+        if (mTopSlot == SLOT_WEATHER) {
+            drawTopWeather(g);
+        }
     }
 
     private function hspan(g as Dc, xa as Number, xb as Number, y as Number) as Void {
@@ -481,22 +594,8 @@ class BioFaceView extends WatchUi.WatchFace {
 
     // ------------------------------------------------------------ subscreen
 
-    private function drawSubscreen(g as Dc, cond as CurrentConditions?, now as Moment) as Void {
-        var cx = 144;
-        var cy = 31;
-        var r = 31;
-        if (WatchUi has :getSubscreen) {
-            var box = WatchUi.getSubscreen();
-            if (box != null) {
-                cx = box.x + box.width / 2;
-                cy = box.y + box.height / 2;
-                r = box.width / 2;
-            }
-        }
-        g.setColor(FG, FG);
-        g.fillCircle(cx, cy, r);
-        g.setColor(BG, FG);
-
+    // Current conditions into mWxTemp and mWxKind, for whichever slot shows them.
+    private function readWeather(cond as CurrentConditions?, now as Moment) as Void {
         var temp = "--";
         var condition = null;
         var night = !isDay(now.value());
@@ -523,8 +622,28 @@ class BioFaceView extends WatchUi.WatchFace {
             night = demo[i + 1] == 1;
             temp = demo[i + 2].toString() + "°";
         }
-        if (condition != null) {
-            var id = weatherIcon(condition as Number, night);
+        mWxTemp = temp;
+        mWxKind = condition == null ? -1 : weatherKind(condition as Number, night);
+    }
+
+    // The round window as the stock face has it: a white disc, icon and temperature in black.
+    private function drawSubscreen(g as Dc) as Void {
+        var cx = 144;
+        var cy = 31;
+        var r = 31;
+        if (WatchUi has :getSubscreen) {
+            var box = WatchUi.getSubscreen();
+            if (box != null) {
+                cx = box.x + box.width / 2;
+                cy = box.y + box.height / 2;
+                r = box.width / 2;
+            }
+        }
+        g.setColor(FG, FG);
+        g.fillCircle(cx, cy, r);
+        g.setColor(BG, FG);
+        if (mWxKind >= 0) {
+            var id = weatherIds(false)[mWxKind];
             if (mWeatherIcon == null || id != mWeatherIconId) {
                 mWeatherIcon = WatchUi.loadResource(id) as BitmapResource;
                 mWeatherIconId = id;
@@ -534,23 +653,78 @@ class BioFaceView extends WatchUi.WatchFace {
         }
         // glyphs carry 2 blank columns on the right; centre the ink on cx + 2
         var font = mTempFont as FontResource;
-        var w = g.getTextWidthInPixels(temp, font) - 2;
-        g.drawText(cx + 2 - w / 2, TEMP_Y, font, temp, Graphics.TEXT_JUSTIFY_LEFT);
+        var w = g.getTextWidthInPixels(mWxTemp, font) - 2;
+        g.drawText(cx + 2 - w / 2, TEMP_Y, font, mWxTemp, Graphics.TEXT_JUSTIFY_LEFT);
         g.setColor(FG, BG);
     }
 
-    private function weatherIcon(c as Number, night as Boolean) as ResourceId {
+    // The top block: the window's icon lit on black, and the temperature in the font of the
+    // seconds and the sun time (18 px digits) on the icon's bottom row; the two centred by their
+    // ink in the visible span. The temperature goes into the cache here, the icon on the live layer.
+    private function drawTopWeather(g as Dc) as Void {
+        var iconW = 0;
+        if (mWxKind >= 0) {
+            var id = weatherIds(true)[mWxKind];
+            if (mWeatherLit == null || id != mWeatherLitId) {
+                mWeatherLit = WatchUi.loadResource(id) as BitmapResource;
+                mWeatherLitId = id;
+            }
+            iconW = (mWeatherLit as BitmapResource).getWidth();
+        } else {
+            mWeatherLit = null;
+        }
+        var font = Graphics.FONT_GLANCE_NUMBER;
+        var lead = glanceLead(mWxTemp);
+        // the text ends in "°" or "-", each with one blank column after its ink
+        var textW = g.getTextWidthInPixels(mWxTemp, font) - lead - 1;
+        var gap = iconW > 0 ? TOP_GAP : 0;
+        var x0 = TOP_L + ((TOP_R - TOP_L + 1) - (iconW + gap + textW)) / 2;
+        if (x0 < TOP_L) {
+            x0 = TOP_L;
+        }
+        mTopWxX = x0;
+        g.setColor(FG, BG);
+        g.drawText(x0 + iconW + gap - lead, TOP_WX_Y + 22 - 18 - GLANCE_TOP, font, mWxTemp,
+            Graphics.TEXT_JUSTIFY_LEFT);
+    }
+
+    // Blank columns before the ink of the first glyph of `s` in FONT_GLANCE_NUMBER
+    // (measured in the simulator: "1" has 3, "4" none, the other digits and "-" one).
+    private function glanceLead(s as String) as Number {
+        if (s.length() == 0) {
+            return 0;
+        }
+        var c = s.substring(0, 1);
+        if (c.equals("1")) {
+            return 3;
+        }
+        return c.equals("4") ? 0 : 1;
+    }
+
+    // Icons by kind: clear day, clear night, partly day, partly night, cloudy, rain,
+    // snow, thunder, fog. `lit`: the main-screen set for the top block.
+    private function weatherIds(lit as Boolean) as Array<ResourceId> {
+        var d = Rez.Drawables;
+        if (lit) {
+            return [d.WLClearDay, d.WLClearNight, d.WLPartlyDay, d.WLPartlyNight, d.WLCloudy,
+                d.WLRain, d.WLSnow, d.WLThunder, d.WLFog];
+        }
+        return [d.WClearDay, d.WClearNight, d.WPartlyDay, d.WPartlyNight, d.WCloudy,
+            d.WRain, d.WSnow, d.WThunder, d.WFog];
+    }
+
+    private function weatherKind(c as Number, night as Boolean) as Number {
         switch (c) {
             case Weather.CONDITION_CLEAR:
             case Weather.CONDITION_FAIR:
             case Weather.CONDITION_MOSTLY_CLEAR:
             case Weather.CONDITION_WINDY:
-                return night ? Rez.Drawables.WClearNight : Rez.Drawables.WClearDay;
+                return night ? 1 : 0;
             case Weather.CONDITION_PARTLY_CLOUDY:
             case Weather.CONDITION_PARTLY_CLEAR:
             case Weather.CONDITION_THIN_CLOUDS:
             case Weather.CONDITION_MOSTLY_CLOUDY:
-                return night ? Rez.Drawables.WPartlyNight : Rez.Drawables.WPartlyDay;
+                return night ? 3 : 2;
             case Weather.CONDITION_RAIN:
             case Weather.CONDITION_LIGHT_RAIN:
             case Weather.CONDITION_HEAVY_RAIN:
@@ -565,7 +739,7 @@ class BioFaceView extends WatchUi.WatchFace {
             case Weather.CONDITION_FREEZING_RAIN:
             case Weather.CONDITION_HURRICANE:
             case Weather.CONDITION_TROPICAL_STORM:
-                return Rez.Drawables.WRain;
+                return 5;
             case Weather.CONDITION_SNOW:
             case Weather.CONDITION_WINTRY_MIX:
             case Weather.CONDITION_HAIL:
@@ -582,13 +756,13 @@ class BioFaceView extends WatchUi.WatchFace {
             case Weather.CONDITION_FLURRIES:
             case Weather.CONDITION_SLEET:
             case Weather.CONDITION_ICE_SNOW:
-                return Rez.Drawables.WSnow;
+                return 6;
             case Weather.CONDITION_THUNDERSTORMS:
             case Weather.CONDITION_SCATTERED_THUNDERSTORMS:
             case Weather.CONDITION_CHANCE_OF_THUNDERSTORMS:
             case Weather.CONDITION_TORNADO:
             case Weather.CONDITION_SQUALL:
-                return Rez.Drawables.WThunder;
+                return 7;
             case Weather.CONDITION_FOG:
             case Weather.CONDITION_HAZY:
             case Weather.CONDITION_MIST:
@@ -598,9 +772,9 @@ class BioFaceView extends WatchUi.WatchFace {
             case Weather.CONDITION_SANDSTORM:
             case Weather.CONDITION_VOLCANIC_ASH:
             case Weather.CONDITION_HAZE:
-                return Rez.Drawables.WFog;
+                return 8;
         }
-        return Rez.Drawables.WCloudy;
+        return 4;
     }
 
     // ----------------------------------------------------------------- time

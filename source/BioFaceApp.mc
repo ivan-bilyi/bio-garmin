@@ -26,6 +26,19 @@ class BioFaceApp extends Application.AppBase {
         return [ new AlertService() ];
     }
 
+    // The face's settings menu (BioFaceSettings.mc); the view rereads them in onShow.
+    function getSettingsView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] or Null {
+        return [ FaceSettings.menu(), new FaceSettingsDelegate() ];
+    }
+
+    // Phone settings (store installs only).
+    function onSettingsChanged() as Void {
+        if (mView != null) {
+            mView.loadSettings();
+        }
+        WatchUi.requestUpdate();
+    }
+
     // The background run hands over {"s" => level, "t" => epoch, optional "k" => symbol} or {"e" => code} on failure.
     // A failure leaves the previous answer in place; the face lets it age into "unknown".
     function onBackgroundData(data as Application.PersistableType) as Void {
@@ -45,6 +58,7 @@ class BioFaceApp extends Application.AppBase {
         }
         if (mView != null && code instanceof Number) {
             mView.noteRun(code, t as Number);
+            mView.scheduleAlertPoll(false);     // the period follows the answer now, not at the next redraw
         }
         WatchUi.requestUpdate();
     }

@@ -13,4 +13,14 @@
     <bitmap id="WSnow" filename="w_snow.png"/>
     <bitmap id="WThunder" filename="w_thunder.png"/>
     <bitmap id="WFog" filename="w_fog.png"/>
+    <!-- the same weather icons lit, cut to their ink, for the top block -->
+    <bitmap id="WLClearDay" filename="wl_clear_day.png"/>
+    <bitmap id="WLClearNight" filename="wl_clear_night.png"/>
+    <bitmap id="WLPartlyDay" filename="wl_partly_day.png"/>
+    <bitmap id="WLPartlyNight" filename="wl_partly_night.png"/>
+    <bitmap id="WLCloudy" filename="wl_cloudy.png"/>
+    <bitmap id="WLRain" filename="wl_rain.png"/>
+    <bitmap id="WLSnow" filename="wl_snow.png"/>
+    <bitmap id="WLThunder" filename="wl_thunder.png"/>
+    <bitmap id="WLFog" filename="wl_fog.png"/>
 </drawables>

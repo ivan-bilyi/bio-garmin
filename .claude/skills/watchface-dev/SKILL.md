@@ -46,6 +46,8 @@ procedure and the traps.
   candidate in the simulator before choosing one.
 - A font that does not exist at the needed size is made by area-averaging the large digit glyphs
   down and thresholding; the threshold sets the stroke weight.
+- A custom (.fnt) font's ink lands one row below the y given to `drawText`, although the glyphs have
+  `yoffset=0`. Measured against a simulator capture.
 
 **Buffers and bitmaps (2-colour display)**
 - A `BufferedBitmap` palette may hold at most two colours. Transparency in it does not work.
@@ -96,12 +98,28 @@ procedure and the traps.
   changes. Re-registering every minute with a `Time.Moment` keeps the watch from ever starting a
   run. The simulator cannot show this, because there a run is started by hand: scheduling is
   proven only on the wrist, with `tools/build.sh --diag` (code and run count on the face).
+- A new period counts from the last run: the next run comes one new period after it, or at once
+  if that moment has already passed. That is what lets a notification bring a run forward.
+- In sleep mode the watch shows the system's own face and ours is not drawn for hours, while its
+  background runs go on. So `onUpdate` is not a reliable place to act on
+  a background answer. The background process can register the temporal event itself; whatever
+  must happen at night belongs there.
 - When a build seems dead on the watch, read `GARMIN/Apps/LOGS/CIQ_LOG.YML` before ejecting: a
   crash of the face or of its background process leaves an entry there.
 - The simulator fires a background event from Simulation → Background Events (`tools/sim.sh --bg-event`)
   and refuses plain HTTP until "Use Device HTTPS Requirements" is switched off. Switch it back on after.
 - `tools/sim.sh --shot` reloads the app, which runs the service again; use `--capture` to look at
   the current state without disturbing it.
+
+**Settings**
+- A sideloaded face gets no phone settings. Settings a user changes go in the face's own menu
+  (`AppBase.getSettingsView`, opened from Customize in the watch's face list), stored as app properties.
+- The simulator's File → Edit Watch Face does not open that menu. Test the menu's logic with a unit
+  test (build the `Menu2`, call the delegate's `onSelect`, then the view's `onShow`), and show each
+  layout with a temporary build that fixes the values (`SLOTS=` in `tools/build.sh`). The menu's
+  look is verified only on the wrist.
+- `(:test)` on a function marks a test: one `Logger` parameter, returns `Boolean`. Helpers go in a
+  `(:test)` module or class.
 
 **Simulator**
 - After `tools/test.sh` the screen is grey: a test run leaves no app loaded. `tools/sim.sh` loads
@@ -117,12 +135,20 @@ procedure and the traps.
 - Build-time switches are generated constants (`source/local/Config.mc`), not app properties:
   property values persist across installs and a new default does not replace them.
 - Capturing at a fixed rhythm can alias with anything periodic on the face; vary the interval.
+- While the Mac is locked, the simulator's windows are invisible to scripting: captures fail, and a
+  capture tried then can leave a stray "Save" window that breaks later ones until Escape closes it.
+- After another app has run in the simulator, quit the simulator before loading the face again; a
+  reload alone kept showing the other app.
 
 **Watch connection**
 - The watch shows up as external disk `GARMIN` and may not auto-mount: `diskutil mount`. After an
   eject, or by itself after a while, it stays on USB (vendor 0x091E, charging) but offers no disk;
   only replugging the cable brings the disk back. Re-check before every deploy.
 - It installs the new PRG when the volume is ejected and the cable is unplugged.
+- The disk can vanish in the middle of a copy (`Device not configured`). Wait for it to come back
+  and deploy again; do not unplug before `deploy.sh` reports "ejected". A macOS `._` file left in
+  `Apps/` is taken for an app (CIQ_LOG: "Signature check failed on file: ._TACTHR"), so
+  `deploy.sh` copies with `cp -X` and deletes `._*` before and after.
 
 ## 4. Done means
 

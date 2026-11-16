@@ -4,7 +4,7 @@ import Toybox.Lang;
 import Toybox.Test;
 import Toybox.Time;
 
-// Unit tests of the early alert window, run by tools/test.sh in the simulator.
+// Unit tests of the alert poll period, run by tools/test.sh in the simulator.
 // (:test) code is compiled only into the test build, never into the face.
 //
 // Answers go through BioFaceApp.onBackgroundData, the way a background run
@@ -16,27 +16,24 @@ class AlertWindowRig {
     var view as BioFaceView;
     var logger as Logger;
     var ok as Boolean = true;
+    var savedAlert;
+    var savedReg;
 
     function initialize(lg as Logger) {
         logger = lg;
+        savedAlert = Application.Storage.getValue("alert");
+        savedReg = Background.getTemporalEventRegisteredTime();
         app = Application.getApp() as BioFaceApp;
         view = app.getInitialView()[0] as BioFaceView;
     }
 
-    // The registered repeat period in seconds; 0 when none or a moment.
-    function registered() as Number {
-        var r = Background.getTemporalEventRegisteredTime();
-        return r instanceof Time.Duration ? r.value() : 0;
-    }
-
+    // An answer or a failure delivered to the face; nothing else is called.
     function answer(s as String, t as Number) as Void {
         app.onBackgroundData({ "s" => s, "t" => t });
-        view.scheduleAlertPoll(false);
     }
 
     function fail(code as Number) as Void {
         app.onBackgroundData({ "e" => code });
-        view.scheduleAlertPoll(false);
     }
 
     function expect(what as String, got as Number, want as Number) as Void {
@@ -47,19 +44,34 @@ class AlertWindowRig {
             logger.debug(what + ": " + got);
         }
     }
+
+    function period(what as String, want as Number) as Void {
+        expect(what, AlertPoll.registered(), want);
+    }
+
+    function restore() as Void {
+        if (savedAlert != null) {
+            Application.Storage.setValue("alert", savedAlert);
+        } else {
+            Application.Storage.deleteValue("alert");
+        }
+        if (savedReg instanceof Time.Duration) {
+            Background.registerForTemporalEvent(savedReg);
+        }
+    }
 }
 
 // Given a notification noticed at T while the state is N.
 (:test)
 function alertEarlyWindow(logger as Logger) as Boolean {
-    var savedAlert = Application.Storage.getValue("alert");
-    var savedReg = Background.getTemporalEventRegisteredTime();
     var r = new AlertWindowRig(logger);
     var v = r.view;
     var hold = v.URGENT_HOLD;
+    var calm = AlertPoll.CALM;
+    var active = AlertPoll.ACTIVE;
     try {
         r.answer("N", Time.now().value());
-        r.expect("calm", r.registered(), v.POLL_CALM);
+        r.period("calm", calm);
 
         // The notification; T is the second the face noticed it.
         var t0;
@@ -70,50 +82,79 @@ function alertEarlyWindow(logger as Logger) as Boolean {
             t1 = Time.now().value();
         } while (t0 != t1);
         var at = t0;
-        r.expect("notification", r.registered(), v.POLL_ACTIVE);
+        r.period("notification", active);
 
         // An N answer older than T keeps the window, until T + URGENT_HOLD.
         r.answer("N", at - 1);
-        r.expect("N, t = T - 1", r.registered(), v.POLL_ACTIVE);
-        r.expect("N, t = T - 1, at T + hold - 1", v.pollPeriod(at + hold - 1), v.POLL_ACTIVE);
-        r.expect("N, t = T - 1, at T + hold", v.pollPeriod(at + hold), v.POLL_CALM);
+        r.period("N, t = T - 1", active);
+        r.expect("N, t = T - 1, at T + hold - 1", v.pollPeriod(at + hold - 1), active);
+        r.expect("N, t = T - 1, at T + hold", v.pollPeriod(at + hold), calm);
 
         // Failed runs keep it too: no phone, HTTP 500, Connect IQ -104, malformed 200.
         var codes = [3, 500, -104, 200];
         for (var i = 0; i < codes.size(); i++) {
             r.fail(codes[i]);
-            r.expect("failed " + codes[i], r.registered(), v.POLL_ACTIVE);
-            r.expect("failed " + codes[i] + ", at T + hold - 1", v.pollPeriod(at + hold - 1), v.POLL_ACTIVE);
+            r.period("failed " + codes[i], active);
+            r.expect("failed " + codes[i] + ", at T + hold - 1", v.pollPeriod(at + hold - 1), active);
         }
 
         // An answer taken exactly at T ends it: no slack on the accepting side.
         r.answer("N", at);
-        r.expect("N, t = T", r.registered(), v.POLL_CALM);
+        r.period("N, t = T", calm);
 
-        // The same period is not registered again: a registration made
-        // elsewhere survives a check that finds the period unchanged.
-        Background.registerForTemporalEvent(new Time.Duration(1200));
+        // The same period is never registered twice in a row.
+        var n = AlertPoll.registrations;
         v.scheduleAlertPoll(false);
-        r.expect("no re-registration", r.registered(), 1200);
+        r.answer("N", Time.now().value());
+        v.scheduleAlertPoll(false);
+        r.expect("registrations while calm stays calm", AlertPoll.registrations - n, 0);
 
         // Y and R stay on the short period; the window still needs a fresh answer.
         var now = Time.now().value();
         v.scheduleAlertPoll(true);
         r.answer("Y", now - 60);
-        r.expect("Y, stale", r.registered(), v.POLL_ACTIVE);
+        r.period("Y, stale", active);
         r.answer("N", now - 60);
-        r.expect("N after Y, stale", r.registered(), v.POLL_ACTIVE);
+        r.period("N after Y, stale", active);
         r.answer("N", now + 1);
-        r.expect("N after Y, fresh", r.registered(), v.POLL_CALM);
+        r.period("N after Y, fresh", calm);
     } finally {
-        if (savedAlert != null) {
-            Application.Storage.setValue("alert", savedAlert);
-        } else {
-            Application.Storage.deleteValue("alert");
-        }
-        if (savedReg instanceof Time.Duration) {
-            Background.registerForTemporalEvent(savedReg);
-        }
+        r.restore();
+    }
+    return r.ok;
+}
+
+// The face is not drawn for hours at night: the period must follow the answers
+// without any redraw (no scheduleAlertPoll call from here).
+(:test)
+function alertNight(logger as Logger) as Boolean {
+    var r = new AlertWindowRig(logger);
+    var calm = AlertPoll.CALM;
+    var active = AlertPoll.ACTIVE;
+    try {
+        r.answer("N", Time.now().value());
+        r.period("calm", calm);
+
+        // The background run alone: shortens on anything but N, never lengthens.
+        AlertPoll.afterAnswer("R");
+        r.period("run: R", active);
+        var n = AlertPoll.registrations;
+        AlertPoll.afterAnswer("Y");
+        r.expect("run: Y after R, registrations", AlertPoll.registrations - n, 0);
+        AlertPoll.afterAnswer("N");
+        r.period("run: N stays short", active);
+        AlertPoll.ensure(calm);
+        AlertPoll.afterAnswer("U");
+        r.period("run: U", active);
+
+        // The face, when its process gets the answer: both ways, at once.
+        AlertPoll.ensure(calm);
+        r.answer("R", Time.now().value());
+        r.period("face: R", active);
+        r.answer("N", Time.now().value());
+        r.period("face: N", calm);
+    } finally {
+        r.restore();
     }
     return r.ok;
 }

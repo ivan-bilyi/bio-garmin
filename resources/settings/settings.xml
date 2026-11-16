@@ -1,0 +1,16 @@
+<!-- Phone settings (Connect IQ store installs only). A sideloaded build is set on the watch:
+     the face's own menu, BioFaceSettings.mc. -->
+<settings>
+    <setting propertyKey="@Properties.RoundSlot" title="@Strings.RoundSlot">
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.Weather</listEntry>
+            <listEntry value="1">@Strings.Alert</listEntry>
+        </settingConfig>
+    </setting>
+    <setting propertyKey="@Properties.TopSlot" title="@Strings.TopSlot">
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.Weather</listEntry>
+            <listEntry value="1">@Strings.Alert</listEntry>
+        </settingConfig>
+    </setting>
+</settings>

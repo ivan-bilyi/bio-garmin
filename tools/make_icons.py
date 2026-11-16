@@ -212,6 +212,10 @@ for wx_name, wx_grid in icons().items():
     wx_shift, wx_left, wx_right, wx_out = balanced(wx_grid)
     print("%-15s shift %+d  left %3d  right %3d" % (wx_name, wx_shift, wx_left, wx_right))
     save(wx_name, [[bool(v) for v in row] for row in wx_out], K)
+    # the same icon lit on the main screen (top block), cut to its ink: the face centres
+    # icon and temperature together, so it needs the true ink width
+    cols = np.where(wx_out.any(0))[0]
+    save(wx_name.replace("w_", "wl_"), [[bool(v) for v in row] for row in wx_out[:, cols[0]:cols[-1] + 1]], W)
 
 # ---- air-raid alert element (top-left of the main screen, 75 x 25) ----
 # Ivan's artwork, black ink on white, in tools/src/alert (see README-uk.md there):
@@ -247,6 +251,32 @@ for i, name in enumerate(ALERT_SYMBOLS):
     if i >= ALERT_FIRST_BADGE:
         save("a_b_" + name, ink(os.path.join(SRC, "red", name + ".png"), 30, 71), W)
         xml.append('    <bitmap id="AB%s" filename="a_b_%s.png"/>' % (name.capitalize(), name))
+# ---- round alert icons (the whole round window, 62 x 62) ----
+# Ivan's set in tools/src/alert-round (README-uk.txt there), in the inverse polarity:
+# black ink on a white disc, like the weather disc. Outside the window's circle the
+# icon is transparent. Each picture is a symbol at a level: r_<symbol>_<n|y|r>.
+SRC_ROUND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "alert-round", "inverse")
+ROUND_D = 62
+ry, rx = np.mgrid[0:ROUND_D, 0:ROUND_D]
+ROUND_IN = (rx + 0.5 - ROUND_D / 2) ** 2 + (ry + 0.5 - ROUND_D / 2) ** 2 <= (ROUND_D / 2) ** 2
+for f in os.listdir(OUT):
+    if f.startswith("r_"):
+        os.remove(os.path.join(OUT, f))
+round_set = [(n, "neutral") for n in ("offline", "clear", "partial", "aa")]
+round_set += [(n, lvl) for n in ALERT_SYMBOLS[ALERT_FIRST_BADGE:] for lvl in ("yellow", "red")]
+for name, lvl in round_set:
+    src = Image.open(os.path.join(SRC_ROUND, "%s-%s.png" % (name, lvl))).convert("L")
+    assert src.size == (ROUND_D, ROUND_D), (name, lvl, src.size)
+    ink_ = np.array(src) < 128
+    assert not (ink_ & ~ROUND_IN).any(), (name, lvl, "ink outside the window")
+    im = Image.new("RGBA", (ROUND_D, ROUND_D), T)
+    for y in range(ROUND_D):
+        for x in range(ROUND_D):
+            if ROUND_IN[y, x]:
+                im.putpixel((x, y), K if ink_[y, x] else W)
+    short = lvl[0]
+    im.save(os.path.join(OUT, "r_%s_%s.png" % (name, short)))
+    xml.append('    <bitmap id="R%s%s" filename="r_%s_%s.png"/>' % (name.capitalize(), short.upper(), name, short))
 xml.append("</drawables>")
 with open(os.path.join(OUT, "alert.xml"), "w") as fh:
     fh.write("\n".join(xml) + "\n")

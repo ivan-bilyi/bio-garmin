@@ -3,6 +3,42 @@ import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Lang;
 import Toybox.System;
+import Toybox.Time;
+
+// Poll periods and the one repeating registration of the background event, shared
+// by the face and the background run. The face is not drawn for hours at night, so
+// the run itself shortens the period when its answer calls for it.
+(:background)
+module AlertPoll {
+    const CALM = 900;       // while the state is "no alert"
+    const ACTIVE = 300;     // during an alert or while unknown: the platform minimum
+
+    var registrations as Number = 0;    // made by this process (read by the tests)
+
+    // The registered repeat period in seconds; 0 when there is none.
+    function registered() as Number {
+        var r = Background.getTemporalEventRegisteredTime();
+        return r instanceof Time.Duration ? r.value() : 0;
+    }
+
+    // Registers `period` unless it is the one registered, so the same period is
+    // never registered twice in a row. A new period counts from the last run.
+    function ensure(period as Number) as Void {
+        if (registered() != period) {
+            Background.registerForTemporalEvent(new Time.Duration(period));
+            registrations++;
+        }
+    }
+
+    // Background run, after an answer: anything but "no alert" needs the short
+    // period now. Only the face lengthens it again: it alone knows about the early
+    // window after a notification (BioFaceView.scheduleAlertPoll).
+    function afterAnswer(s as String) as Void {
+        if (!s.equals("N")) {
+            ensure(ACTIVE);
+        }
+    }
+}
 
 // Background run: ask the alert service for the state at the watch's last
 // known position and hand the answer to the face.
@@ -58,6 +94,7 @@ class AlertService extends System.ServiceDelegate {
             if (data["k"] instanceof String) {
                 out["k"] = data["k"];
             }
+            AlertPoll.afterAnswer(data["s"] as String);
             Background.exit(out);
         } else {
             Background.exit({ "e" => code });   // failure: the HTTP or Connect IQ error code

@@ -1,0 +1,5 @@
+<!-- What the round window and the top block show: 0 = weather, 1 = alert (BioFaceView.SLOT_*). -->
+<properties>
+    <property id="RoundSlot" type="number">0</property>
+    <property id="TopSlot" type="number">1</property>
+</properties>
