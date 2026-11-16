@@ -11,6 +11,8 @@ bitmap, and then every question about position or shape has a numeric answer.
 ## 1. Get a usable photo
 
 - Ask for the file, not a chat thumbnail: `incoming/` in the repo. Work on a copy outside the repo.
+  This holds for screenshots and renders too. Count the grey levels first: a pixel-exact render of
+  this screen has two, while a rescaled or compressed copy has hundreds (then see §5).
 - Good: frontal, in focus, backlight off or even light, the whole screen in frame.
 - A tilted photo still fits, but the bezel shifts against the screen (parallax): use it for shapes,
   not for "is this hidden by the bezel".
@@ -45,7 +47,25 @@ bitmap, and then every question about position or shape has a numeric answer.
 - **Fonts:** compare a traced glyph with candidate system fonts rendered in the simulator (same
   height, width and stroke) before deciding a custom font is needed.
 
-## 5. Use the comparison photo as a debugger
+## 5. A rescaled render instead of a photo
+
+Pictures of stock faces from the web are renders shrunk to about one source pixel per screen pixel
+and compressed. `lcd_grid.py` needs several photo pixels per screen pixel and does not apply; this does:
+
+- **Scale:** clean black/white edges sit on screen pixel boundaries, so their sub-pixel positions
+  repeat with the screen pitch. Scan the pitch for the strongest coherence of edge positions. The peak
+  at exactly one source pixel is the source's own grid: ignore it. The face's height in the source
+  ÷ 176 must agree, and a disc centred on the round window confirms the offset.
+- **Resample:** average the source over each screen pixel's footprint, then threshold at half for
+  text. A 1-px line blurs into a 2–3 px grey band: keep the brightness ridge.
+- **Half-tones:** a dither smaller than the source pitch aliases into an even grey plateau, at least
+  3 px thick. A checker still leaves a peak at the aliased frequency of (½, ½) screen cycles per pixel.
+  Refill each plateau with the pattern its brightness and spectrum call for, using one phase for the
+  whole screen, as a device draws it.
+- **Check:** render the result back at the source scale and compare. The RMS error ranks
+  alternatives better than looking at them does.
+
+## 6. Use the comparison photo as a debugger
 
 Tracing a photo of our own build shows what the watch really drew: a glyph missing its last column,
 a line under the bezel, text shifted against the simulator. Those are device behaviours the
