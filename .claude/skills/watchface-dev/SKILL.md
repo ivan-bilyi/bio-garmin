@@ -77,7 +77,9 @@ procedure and the traps.
 **Screen and bezel**
 - The bezel covers the screen corners and the last row. Content at row 175, or left of x ≈ 7 in the
   bottom-left corner, is hidden on the watch while the simulator shows it.
-- The round window is the same screen. Its visible disc sits about 2 px lower than the nominal box.
+- The round window is the same screen. Its visible disc sits lower and further right than the
+  nominal box: content drawn into the box looks pushed up and left on the watch, while the
+  simulator shows it centred. Draw the window's content through the offset the face keeps for it.
 
 **Data**
 - `Activity.getActivityInfo().currentHeartRate` can be null on a face; fall back to the newest

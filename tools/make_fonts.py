@@ -3,7 +3,6 @@ FONT_NUMBER_THAI_HOT digits (tools/src/thai_hot_digits.png, 5 digits per row):
 
   hours   - the digits as they are (the watch clips the system glyphs' last column)
   minutes - 1 px contour + half-tone fill
-  temp    - the same face reduced to 21 px for the temperature, plus "°" and "-"
   hr      - the same face reduced to 14 px for the heart rate number
 
 Every glyph's advance equals its bitmap width so nothing can be clipped.
@@ -86,31 +85,10 @@ def reduced(g, h2, level=150, gap=2):
     return res
 
 
-def art(rows_, h):
-    pad = h - len(rows_)
-    return [[c == "#" for c in r] for r in rows_] + [[False] * len(rows_[0])] * pad
-
-
 write_font("hours", glyphs, "0123456789")
 write_font("minutes", [outlined(g) for g in glyphs], "0123456789")
 
-TEMP_H = 21     # 10 % smaller than the stock 23 px: the room goes to the weather icon
-temp = [reduced(g, TEMP_H) for g in glyphs]
-degree = art([
-    "..###....",
-    ".#####...",
-    "##...##..",
-    "##...##..",
-    "##...##..",
-    ".#####...",
-    "..###....",
-], TEMP_H)
-minus = [[False] * 9 for _ in range(TEMP_H)]
-for y in (9, 10, 11):
-    for x in range(0, 7):
-        minus[y][x] = True
-sheet = write_font("temp", temp + [degree, minus], "0123456789°-")
-print("glyph", ADV, "x", H, "temp sheet", sheet.size)
+print("glyph", ADV, "x", H)
 
 HR_H = 14
 hr = [reduced(g, HR_H, level=120, gap=2) for g in glyphs]

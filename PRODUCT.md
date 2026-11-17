@@ -51,8 +51,8 @@ One user, one watch. It is not published to the Connect IQ store.
 - The time column (brackets, digits, hairline, heart) is centred on one vertical axis; on the stock
   face the bottom brackets sit 1 px to the right of the top ones.
 - In the round window the weather icon is larger than stock (30 x 22 instead of 18 x 14) and the
-  temperature digits smaller (21 px instead of 23), at Ivan's request. Each icon is shifted
-  sideways so that its lit pixels balance on the window's centre line.
+  temperature is in the font of the seconds (18 px digits instead of the stock 23 px), at Ivan's
+  request. Each icon is shifted sideways so that its lit pixels balance on the window's centre line.
 - Weather states that were never photographed on the stock face (everything except "partly cloudy,
   night") and the sunset icon are drawn in the stock style, not copied.
 

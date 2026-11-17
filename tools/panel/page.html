@@ -135,7 +135,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: clamp(28px, 5vw, 
       <li>Кругла тривога — ваш набір <code>inverse/</code> (чорне на білому диску), 62×62, той самий файл, що на годиннику.</li>
       <li>Варіант 1 тепер теж з круглою тривогою з нового набору. Погода під лінією зменшена до 18 px.</li>
       <li>bonoos: великі цифри 0, 3 і 8 узято зі знімка, решту добудовано з нашого шрифту годин у тій самій комірці 24×52. Дата написана нашим системним шрифтом (на знімку інший, на рядок вищий). Погода, батарея і серце на ньому нерухомі: це частини стокового циферблата, для яких немає інших станів.</li>
-      <li>Скін закриває краї екрана так само, як у симуляторі. На годиннику кругле віконце сидить приблизно на 2 px нижче.</li>
+      <li>Скін закриває краї екрана так само, як у симуляторі. На годиннику видимий диск круглого віконця сидить нижче й правіше, ніж його рамка в симуляторі, тому вміст віконця намальовано на 1 px правіше й на 1 px нижче, як і на годиннику.</li>
     </ul>
   </section>
 </div>
@@ -271,10 +271,12 @@ function topAlert(s, fr) {
   const name = SYM[fr.sym];
   s.blit(I[(fr.level === 2 ? "a_b_" : "a_s_") + name], fr.level === 2 ? 62 : 65, 5);
 }
+// the round window's content sits 1 px right and 1 px down from the nominal box (ROUND_DX, ROUND_DY)
+const RDX = 1, RDY = 1;
 function roundAlert(s, fr) {
   const name = SYM[fr.sym];
   const key = "r_" + name + "_" + ["n", "y", "r"][fr.level];
-  s.blit(I[key] || I["r_offline_n"], 113, 0);
+  s.blit(I[key] || I["r_offline_n"], 113 + RDX, 0 + RDY);
 }
 function weatherKind(wx, day) {        // day/night variants follow the sun
   let k = wx.kind;
@@ -283,6 +285,8 @@ function weatherKind(wx, day) {        // day/night variants follow the sun
   return k;
 }
 const tempStr = wx => (wx.temp === null ? "--" : Math.round(wx.temp) + "°");
+// blank columns before the first glyph's ink in FONT_GLANCE_NUMBER
+const glanceLead = str => (str[0] === "1" ? 3 : str[0] === "4" ? 0 : 1);
 
 // layout: {round: "weather"|"alert", top: "alert"|"weather"|"date", low: "date"|"weather18"}
 function tactical(s, layout, st) {
@@ -310,16 +314,19 @@ function tactical(s, layout, st) {
   const wk = st.wx.kind === null ? -1 : weatherKind(st.wx, day);
   const temp = tempStr(st.wx);
   if (layout.round === "weather") {
-    DISC.forEach(([a, b], y) => s.hspan(a, b, y));
-    if (wk >= 0) s.blit(I["w_" + WX[wk]], 121, 7);
-    s.text(F.temp, temp, 144 + 2 - Math.floor((width(F.temp, temp) - 2) / 2), 33, false);
+    DISC.forEach(([a, b], y) => s.hspan(a + RDX, b + RDX, y + RDY));
+    if (wk >= 0) s.blit(I["w_" + WX[wk]], 121 + RDX, 7 + RDY);
+    if (F.glance) {      // the seconds' font, ink centred on cx + 2, digits on rows 36..53 + RDY
+      const lead = glanceLead(temp), tw = width(F.glance, temp) - lead - 1;
+      s.text(F.glance, temp, 144 + RDX + 2 - Math.floor(tw / 2) - lead, 36 + RDY - 7, false);
+    }
   } else {
     roundAlert(s, st.alert);
   }
   if (layout.top === "weather" && F.glance) {
     // the window's icon lit, the temperature in the seconds' font on the icon's bottom row
     const icon = wk >= 0 ? I["wl_" + WX[wk]] : null;
-    const lead = temp[0] === "1" ? 3 : temp[0] === "4" ? 0 : 1;
+    const lead = glanceLead(temp);
     const iw = icon ? icon.w : 0, gap = icon ? 5 : 0, tw = width(F.glance, temp) - lead - 1;
     let x0 = 31 + Math.floor(((100 - 31 + 1) - (iw + gap + tw)) / 2);
     if (x0 < 31) x0 = 31;
@@ -428,7 +435,7 @@ const FACES = [
     map: [["Кругле віконце", "тривога, новий круглий набір"], ["Вгорі ліворуч", "погода і дата, як у стоковому"], ["Унизу", "батарея замість сходу й заходу"]] },
 ];
 const ZONE_SVG =
-  '<circle class="z z-round" cx="144.5" cy="31.5" r="31.5"/>' +
+  '<circle class="z z-round" cx="145.5" cy="32.5" r="31.5"/>' +
   '<polygon class="z z-top" points="112,0 112,3 109,6 109,7 107,9 107,10 106,11 106,12 105,13 105,14 104,15 104,17 103,18 103,20 102,21 102,24 101,25 101,36 5,36 5,34 7,32 7,31 10,28 10,27 14,23 14,22 22,14 24,13 27,10 29,9 31,7 33,6 34,5 38,3 41,0"/>' +
   '<polygon class="z z-low" points="73,131 171,131 171,140 164,150 160,156 73,156"/>';
 

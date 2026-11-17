@@ -39,7 +39,9 @@ class BioFaceView extends WatchUi.WatchFace {
     const STEPS_X = 103;
     const WX_X = 121;            // weather icon: 46 x 22 canvas whose middle is the round window's centre line
     const WX_Y = 7;
-    const TEMP_Y = 33;           // top of the 21 px temperature digits
+    const ROUND_DX = 1;          // the round window's content sits 1 px right and 1 px down from
+    const ROUND_DY = 1;          // the nominal box: there it fills the visible disc on the watch
+    const TEMP_Y = 36;           // top of the temperature digits (the seconds' font, 18 px)
     const ALERT_X = 32;          // alert icon, top-left corner, 75 x 25
     const ALERT_Y = 5;
     const ALERT_W = 75;
@@ -74,7 +76,6 @@ class BioFaceView extends WatchUi.WatchFace {
     private var mSteps as BitmapResource?;
     private var mHourFont as FontResource?;
     private var mMinFont as FontResource?;
-    private var mTempFont as FontResource?;
     private var mHrFont as FontResource?;
     private var mSunIcon as BitmapResource?;
     private var mSunIconUp as Boolean?;
@@ -133,7 +134,6 @@ class BioFaceView extends WatchUi.WatchFace {
         mSteps = WatchUi.loadResource(Rez.Drawables.Steps) as BitmapResource;
         mHourFont = WatchUi.loadResource(Rez.Fonts.Hours) as FontResource;
         mMinFont = WatchUi.loadResource(Rez.Fonts.Minutes) as FontResource;
-        mTempFont = WatchUi.loadResource(Rez.Fonts.Temp) as FontResource;
         mHrFont = WatchUi.loadResource(Rez.Fonts.Hr) as FontResource;
         mDemo = Config.DEMO_ALERTS;
         loadAlert();
@@ -220,7 +220,7 @@ class BioFaceView extends WatchUi.WatchFace {
             dc.drawBitmap(93, 108, mSunIcon);
         }
         if (mRoundSlot == SLOT_WEATHER && mWeatherIcon != null) {
-            dc.drawBitmap(WX_X, WX_Y, mWeatherIcon);
+            dc.drawBitmap(WX_X + ROUND_DX, WX_Y + ROUND_DY, mWeatherIcon);
         }
         if (mTopSlot == SLOT_WEATHER && mWeatherLit != null) {
             dc.drawBitmap(mTopWxX, TOP_WX_Y, mWeatherLit);
@@ -507,7 +507,7 @@ class BioFaceView extends WatchUi.WatchFace {
             mRoundAlert = WatchUi.loadResource(roundAlertId(frame % 100, frame / 100)) as BitmapResource;
             mRoundFrame = frame;
         }
-        dc.drawBitmap(mSubX, mSubY, mRoundAlert);
+        dc.drawBitmap(mSubX + ROUND_DX, mSubY + ROUND_DY, mRoundAlert);
     }
 
     // Same symbol order as alertSymbolId().
@@ -639,6 +639,8 @@ class BioFaceView extends WatchUi.WatchFace {
                 r = box.width / 2;
             }
         }
+        cx += ROUND_DX;
+        cy += ROUND_DY;
         g.setColor(FG, FG);
         g.fillCircle(cx, cy, r);
         g.setColor(BG, FG);
@@ -651,10 +653,15 @@ class BioFaceView extends WatchUi.WatchFace {
         } else {
             mWeatherIcon = null;
         }
-        // glyphs carry 2 blank columns on the right; centre the ink on cx + 2
-        var font = mTempFont as FontResource;
-        var w = g.getTextWidthInPixels(mWxTemp, font) - 2;
-        g.drawText(cx + 2 - w / 2, TEMP_Y, font, mWxTemp, Graphics.TEXT_JUSTIFY_LEFT);
+        // centre the ink on cx + 2, as with the old 21 px font
+        var font = Graphics.FONT_GLANCE_NUMBER;
+        var lead = glanceLead(mWxTemp);
+        var w = g.getTextWidthInPixels(mWxTemp, font) - lead - 1;
+        // the text's solid box reaches below the digits and, for a wide value, past the disc
+        g.setClip(cx - r, TEMP_Y + ROUND_DY, 2 * r + 1, 18);
+        g.drawText(cx + 2 - w / 2 - lead, TEMP_Y + ROUND_DY - GLANCE_TOP, font, mWxTemp,
+            Graphics.TEXT_JUSTIFY_LEFT);
+        g.clearClip();
         g.setColor(FG, BG);
     }
 

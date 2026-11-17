@@ -4,7 +4,7 @@
     python3 tools/panel/assets.py      -> local/panel/assets.json
 
 Sources, all already in the repo or in git-ignored local folders:
-  resources/fonts/*.fnt + .png      our fonts (hours, minutes, temp, hr)
+  resources/fonts/*.fnt + .png      our fonts (hours, minutes, hr)
   resources/drawables/*.png         icons, the alert element, the round alert set
   tools/src/thai_hot_digits.png     the big digits, for the 18 px temperature of Variant 1
                                     and the digits missing from bonoos
@@ -76,7 +76,7 @@ def resample(g, w2, h2, level):
 
 
 def temp18():
-    """Variant 1: the temperature at 18 px, made like the 21 px one (tools/make_fonts.py)."""
+    """Variant 1: the temperature at 18 px, the big digits reduced as tools/make_fonts.py reduces them."""
     H = 18
     font = {"h": H, "g": {}, "dy": 1}
     for i, g in enumerate(BIG):
@@ -235,7 +235,7 @@ def main():
         if f.endswith(".png") and f not in ("launcher.png", "hatch.png"):
             icons[f[:-4]] = png_sprite(R("resources", "drawables", f))
     icons.update(small_icons())
-    fonts = {n: fnt_font(n) for n in ("hours", "minutes", "temp", "hr")}
+    fonts = {n: fnt_font(n) for n in ("hours", "minutes", "hr")}
     fonts["temp18"] = temp18()
     sysf = system_fonts()
     if sysf:
