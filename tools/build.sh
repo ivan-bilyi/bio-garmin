@@ -4,7 +4,9 @@
 #   tools/build.sh --release  release build (no debug info)
 #   tools/build.sh --diag     temporary build that shows, in place of the alert element, the result code of the
 #                             last background run and the number of runs since the face started
-#                             (200 ok; 1 no address, 2 no stored position, 3 phone not connected; other = Connect IQ / HTTP code)
+#                             (200 ok; 1 no address, 2 no stored position, 3 phone not connected; other = Connect IQ / HTTP code),
+#                             and in place of the steps the minutes since the last run by the watch clock
+#                             (negative: that run is stamped in the future, so the platform waits for it)
 #   tools/build.sh --demo-weather   temporary build that cycles ten weather states and temperatures, 3 s each
 #   tools/build.sh --demo     temporary build that cycles every alert frame, 5 s each (never commit a deploy of it as the real thing)
 #   SLOTS=alert,weather tools/build.sh   temporary build whose round window and top block show these, whatever the

@@ -244,8 +244,11 @@ class BioFaceView extends WatchUi.WatchFace {
         dc.drawText(HR_CX - (dc.getTextWidthInPixels(hrText, font) - 2) / 2, ROW_TOP, font,
             hrText, Graphics.TEXT_JUSTIFY_LEFT);
         var steps = ActivityMonitor.getInfo().steps;
-        dc.drawText(STEPS_X, ROW_TOP, font, steps == null ? "--" : steps.toString(),
-            Graphics.TEXT_JUSTIFY_LEFT);
+        var stepsText = steps == null ? "--" : steps.toString();
+        if (Config.DIAG) {      // diagnostic build: minutes since the last run instead of steps
+            stepsText = diagSinceLast();
+        }
+        dc.drawText(STEPS_X, ROW_TOP, font, stepsText, Graphics.TEXT_JUSTIFY_LEFT);
         mSecondsShown = secondsVisible();
         if (mSecondsShown) {
             drawSecondsValue(dc, clock.sec);
@@ -391,8 +394,7 @@ class BioFaceView extends WatchUi.WatchFace {
     // state: AlertPoll.CALM while there is no alert, AlertPoll.ACTIVE otherwise. It
     // is registered only when the period has to change (AlertPoll.ensure).
     // Re-registering every minute with a moment, as an earlier version did, kept the
-    // watch from ever starting a run (the simulator does not show this: there a run
-    // is started by hand). The face sets the period on a minute change and after
+    // watch from ever starting a run (the simulator did not show this). The face sets the period on a minute change and after
     // every background answer; the background run itself shortens it, because at
     // night the face is not drawn for hours (AlertPoll.afterAnswer).
     // `urgent` (a new phone notification) shortens a calm period to ACTIVE
@@ -410,6 +412,19 @@ class BioFaceView extends WatchUi.WatchFace {
             mUrgentAt = now;
         }
         AlertPoll.ensure(pollPeriod(now));
+    }
+
+    // Diagnostic build: minutes since the last background run by the watch clock,
+    // negative when that run is stamped in the future (the clock was set back after
+    // it, and the platform will not run again until the clock passes it); "--" when
+    // there is none.
+    private function diagSinceLast() as String {
+        var last = Background.getLastTemporalEventTime();
+        if (last == null) {
+            return "--";
+        }
+        var m = (Time.now().value() - last.value()) / 60;
+        return (m < -9999 ? -9999 : (m > 9999 ? 9999 : m)).toString();
     }
 
     // The repeat period the state asks for at `now` (epoch seconds).

@@ -45,6 +45,9 @@ the developer key. `tools/status.sh` says what is missing.
   in `source/BioFaceView.mc`): there it fills the visible disc on the watch.
 - The bezel hides the screen corners. Bottom row 175 and columns left of x = 7 near the bottom are not visible.
 - Over USB it mounts as a FAT volume `GARMIN`; apps go to `GARMIN/Apps/*.PRG` and install when the volume is ejected.
+- Its clock is in Manual time mode: in Auto it took the time from spoofed GPS when it left USB
+  mode and jumped to a wrong date, which stalls the background schedule (`watchface-dev` skill).
+  In Manual only the time can be set by hand; the date comes from a sync with the phone in Garmin Connect.
 - `System.println` goes to `GARMIN/Apps/LOGS/<PRG name>.TXT`, but only if that file exists. Logging
   to flash is slow enough to make the face lag, so the file is removed after a diagnosis.
 
@@ -65,8 +68,9 @@ the developer key. `tools/status.sh` says what is missing.
   Today `local/alert.conf` holds the test token and `local/alert.real.conf` the device token;
   `ALERT_CONF=local/alert.real.conf tools/build.sh` builds for the wrist.
   `tools/build.sh --diag` makes a temporary build that shows the result code of the last
-  background run and the run count in place of the alert element: the way to see on the wrist
-  whether runs start and what the request returns.
+  background run and the run count in place of the alert element, and the minutes since the last
+  run by the watch clock in place of the steps: the way to see on the wrist whether runs start,
+  what the request returns, and whether the schedule waits for a run stamped in the future.
   `tools/build.sh --demo` makes a temporary build that cycles every alert frame, 5 seconds each.
 - Two slots, set in the face's own menu on the watch (`source/BioFaceSettings.mc`, app properties
   `RoundSlot` and `TopSlot` in `resources/settings/`), hold the weather or the alert: the round window

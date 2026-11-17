@@ -98,10 +98,22 @@ procedure and the traps.
   The answer travels back through `Background.exit` (small, flat data) to `onBackgroundData`.
 - Register the temporal event once, as a repeating `Time.Duration`, and again only when the period
   changes. Re-registering every minute with a `Time.Moment` keeps the watch from ever starting a
-  run. The simulator cannot show this, because there a run is started by hand: scheduling is
-  proven only on the wrist, with `tools/build.sh --diag` (code and run count on the face).
+  run. The simulator runs the event on its own schedule, but it is not the watch's scheduler:
+  scheduling is proven only on the wrist, with `tools/build.sh --diag` (code and run count on the face).
 - A new period counts from the last run: the next run comes one new period after it, or at once
   if that moment has already passed. That is what lets a notification bring a run forward.
+- The watch clock is part of the schedule. When it jumps forward, the next run comes at once and
+  every run is stamped with the wrong time; when it is then set back, the last run lies in the
+  future and no run comes until the clock passes it again. Nothing in the app clears that:
+  registering a `Moment` throws `InvalidBackgroundTimeException`, a `Duration` waits, and neither
+  an app update nor switching faces resets it. Deleting the app with its data (`Apps/<name>.PRG`,
+  `Apps/DATA/<name>.*`, `Apps/DATA/AUXFILE/<name>`) and installing it again does; its
+  `Apps/SETTINGS/<name>.SET` can be put back to keep the settings. Set the clock right before the
+  new install starts, or the first registration is stamped wrong again. `tools/build.sh --diag`
+  shows the minutes since the last run in place of the steps: negative means this.
+- In Auto time mode the watch can take the time from GPS when it leaves USB mode, and spoofed GPS
+  sets a wrong date that way. Check the date after a deploy before trusting anything the
+  background did.
 - In sleep mode the watch shows the system's own face and ours is not drawn for hours, while its
   background runs go on. So `onUpdate` is not a reliable place to act on
   a background answer. The background process can register the temporal event itself; whatever
@@ -112,6 +124,9 @@ procedure and the traps.
   and refuses plain HTTP until "Use Device HTTPS Requirements" is switched off. Switch it back on after.
 - `tools/sim.sh --shot` reloads the app, which runs the service again; use `--capture` to look at
   the current state without disturbing it.
+- A wrist build (`ALERT_CONF=local/alert.real.conf`) left in the simulator keeps asking the real
+  service with the watch's token on its own schedule, and its requests look like the watch's in
+  the service log. Look at such a build briefly, then quit the simulator or load a test-token build.
 
 **Settings**
 - A sideloaded face gets no phone settings. Settings a user changes go in the face's own menu
