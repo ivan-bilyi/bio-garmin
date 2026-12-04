@@ -70,3 +70,9 @@ and compressed. `lcd_grid.py` needs several photo pixels per screen pixel and do
 Tracing a photo of our own build shows what the watch really drew: a glyph missing its last column,
 a line under the bezel, text shifted against the simulator. Those are device behaviours the
 simulator will never show, and each one found this way belongs in the `watchface-dev` trap list.
+
+## 7. Tooling traps
+
+- Pillow and numpy are installed in the user site of the system `python3`; scipy and OpenCV are not.
+  Run the trace scripts with plain `python3`: `python3 -I` ignores the user site and fails with
+  `ModuleNotFoundError: No module named 'PIL'`. Do the maths with numpy (FFT, flood fill by hand).
