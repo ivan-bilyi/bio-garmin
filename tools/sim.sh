@@ -42,11 +42,12 @@ A
   exit 0
 fi
 
-LOG="${TMPDIR:-/tmp}/bio-garmin-sim.log"
+LOG="$ROOT/bin/sim.log"
+mkdir -p "$ROOT/bin"
 if [ "${1:-}" != "--capture" ]; then
   [ -f "$PRG" ] || { echo "no build: run tools/build.sh" >&2; exit 1; }
   # The Tactical skin (tools/skin.sh). A running simulator may keep the skin it started with.
-  if [ -n "$("$ROOT/tools/skin.sh")" ] && pgrep -x simulator >/dev/null; then
+  if [ "$CIQ_DEVICE" = instinct2x ] && [ -n "$("$ROOT/tools/skin.sh")" ] && pgrep -x simulator >/dev/null; then
     echo "skin changed: restarting the simulator"
     pkill -x simulator || true; sleep 2
   fi

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# build.sh — regenerate fonts and icons, then compile the watch face.
+# build.sh — regenerate fonts and icons, then compile a watch face.
 #   tools/build.sh            debug build  -> bin/TacticalHR.prg
+#   APP=bonoos tools/build.sh   the second face (bonoos/) -> bin/Bonoos.prg; the switches below apply
+#                             to it too (--diag shows its numbers in place of the date; SLOTS does not apply)
 #   tools/build.sh --release  release build (no debug info)
 #   tools/build.sh --diag     temporary build that shows, in place of the alert element, the result code of the
 #                             last background run and the number of runs since the face started
@@ -56,7 +58,14 @@ rm -rf resources/local
 python3 tools/make_icons.py >/dev/null
 flags=(-w)
 [ "${1:-}" = "--release" ] && flags+=(-r)
-mkdir -p bin
-"$CIQ_SDK/bin/monkeyc" -f monkey.jungle -o "$PRG" -y "$CIQ_KEY" -d "$CIQ_DEVICE" "${flags[@]}" 2>&1 \
+# monkeyc leaves its work files (gen/, mir/, *.debug.xml) beside its output, so it always writes into
+# bin/; a PRG elsewhere in the project (PRG=local/... for someone else's watch) gets a copy.
+out="$PRG"
+[ "$(dirname "$PRG")" = "$ROOT/bin" ] || out="$ROOT/bin/other/$(basename "$PRG")"
+mkdir -p "$(dirname "$out")"
+rm -f "$PRG" "$out"      # a failed compile must not leave the previous build looking fresh
+"$CIQ_SDK/bin/monkeyc" -f "$JUNGLE" -o "$out" -y "$CIQ_KEY" -d "$CIQ_DEVICE" "${flags[@]}" 2>&1 \
   | grep -v "launcher icon" || true
-[ -f "$PRG" ] && echo "built $PRG ($(stat -f %z "$PRG") bytes)"
+[ -f "$out" ] || { echo "BUILD FAILED: no $out" >&2; exit 1; }
+[ "$out" = "$PRG" ] || { mkdir -p "$(dirname "$PRG")"; cp "$out" "$PRG"; }
+echo "built $PRG ($(stat -f %z "$PRG") bytes)"

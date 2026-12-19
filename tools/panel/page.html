@@ -134,7 +134,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: clamp(28px, 5vw, 
       <li>Пульс і кроки на всіх циферблатах умовні.</li>
       <li>Кругла тривога — ваш набір <code>inverse/</code> (чорне на білому диску), 62×62, той самий файл, що на годиннику.</li>
       <li>Варіант 1 тепер теж з круглою тривогою з нового набору. Погода під лінією зменшена до 18 px.</li>
-      <li>bonoos: великі цифри 0, 3 і 8 узято зі знімка, решту добудовано з нашого шрифту годин у тій самій комірці 24×52. Дата написана нашим системним шрифтом (на знімку інший, на рядок вищий). Погода, батарея і серце на ньому нерухомі: це частини стокового циферблата, для яких немає інших станів.</li>
+      <li>bonoos: усі великі цифри — наш шрифт годин, розтягнутий до клітинки 24×52; на знімку 0, 3 і 8 збігаються з ним до пікселя по краях. Остання цифра хвилин обрізана паралельно правій діагоналі, як на знімку. Значки погоди — наші, зменшені до 13 рядків (тимчасові). Температура, пульс і дні батареї — наш 14-px шрифт, «d» знято зі знімка. Дата — системний шрифт, як у Tactical HR.</li>
       <li>Скін закриває краї екрана так само, як у симуляторі. На годиннику видимий диск круглого віконця сидить нижче й правіше, ніж його рамка в симуляторі, тому вміст віконця намальовано на 1 px правіше й на 1 px нижче, як і на годиннику.</li>
     </ul>
   </section>
@@ -357,40 +357,48 @@ function tactical(s, layout, st) {
   if (F.glance) s.text(F.glance, pad2(now.getSeconds()), 81, 65 - 7);
 }
 
-// ---------------------------------------------------------------- bonoos
-const B = ASSETS.bonoos;
+// ---------------------------------------------------------------- bonoos (BonoosView)
+const BRUNS = ASSETS.bonoosRuns;
+const WS = ["clear_day", "clear_night", "partly_day", "partly_night", "cloudy", "rain", "snow", "thunder", "fog"];
+// ink width of a BonSmall string: every glyph but "d" has 2 blank columns after its ink
+const smallInk = str => width(F.bon_small, str) - (str.endsWith("d") ? 0 : 2);
 function bonoos(s, st) {
   s.clear();
-  s.blit(B.base, 0, 0);
-  const now = st.now;
-  const hh = pad2(now.getHours()), mm = pad2(now.getMinutes());
-  const put = (ch, x, outlined) => {
-    const g = B.digits[ch], d = dec(g);
-    for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
-      if (d[j * g.w + i] !== 1) continue;
-      const X = x + i, Y = B.digitY + j;
-      if (outlined) {
-        let edge = false;
-        for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const ii = i + dx, jj = j + dy;
-          if (ii < 0 || jj < 0 || ii >= g.w || jj >= g.h || d[jj * g.w + ii] !== 1) { edge = true; break; }
-        }
-        if (!edge && (X + Y) % 2 !== 1) continue;
-      }
-      s.set(X, Y, true);
-    }
-  };
-  put(hh[0], B.cells.h0, false); put(hh[1], B.cells.h1, false);
-  put(mm[0], B.cells.m0, true); put(mm[1], B.cells.m1, true);
+  const now = st.now, t = Math.floor(now.getTime() / 1000);
+  const day = isDay(sunEvents(t), t);
+  // static layer: weather's temperature, date, battery, time, then the decoration
+  const wx = st.wx;
+  const temp = wx.temp === null ? "--" : String(Math.round(wx.temp));
+  const icon = wx.kind === null ? null : I["ws_" + WS[weatherKind(wx, day)]];
+  const iconW = icon ? icon.w : 0, gap = icon ? 4 : 0;
+  const wx0 = 64 - Math.floor((iconW + gap + smallInk(temp)) / 2);
+  s.text(F.bon_small, temp, wx0 + iconW + gap, 6 - 2);
   if (F.small) {
     const date = DOW[now.getDay()] + " " + now.getDate();
-    const [lo, hi] = inkSpan(F.small, date);
-    const [bx0, by0, bx1] = B.dateBox;
-    const x0 = Math.round((bx0 + bx1) / 2 - (hi - lo + 1) / 2);
-    s.text(F.small, date, x0 - lo, by0 - 6);
+    s.text(F.small, date, 47 - Math.floor(width(F.small, date) / 2), 33 - 6);
   }
+  const batt = st.batt || { pct: 85, days: 15 };
+  const btext = batt.days + "d";
+  const bx = 87 - Math.floor((22 + 6 + smallInk(btext)) / 2), by = 151;
+  s.rect(bx + 1, by, 17, 1); s.rect(bx, by + 1, 19, 1); s.rect(bx, by + 2, 2, 10); s.rect(bx + 17, by + 2, 2, 10);
+  s.rect(bx, by + 12, 19, 1); s.rect(bx + 1, by + 13, 17, 1); s.rect(bx + 20, by + 4, 2, 6); s.rect(bx + 19, by + 5, 1, 4);
+  const fill = Math.min(13, Math.floor(13 * batt.pct / 100 + 0.5));
+  if (fill > 0) s.rect(bx + 3, by + 3, fill, 8);
+  s.text(F.bon_small, btext, bx + 22 + 6, by - 2);
+  const hh = pad2(now.getHours()), mm = pad2(now.getMinutes());
+  s.text(F.bon_hours, hh[0], 5, 70); s.text(F.bon_hours, hh[1], 35, 70);
+  s.text(F.bon_minutes, mm[0], 69, 70); s.text(F.bon_minutes_cut, mm[1], 99, 70);
+  for (const v of BRUNS) {
+    const y = (v >> 16) & 255, x0 = (v >> 8) & 255, x1 = v & 255;
+    if ((v >> 24) & 1) { for (let x = x0; x <= x1; x += 2) s.set(x, y, true); }
+    else s.rect(x0, y, x1 - x0 + 1, 1);
+  }
+  // live layer
+  if (icon) s.blit(icon, wx0, 6);
+  s.blit(I.bon_heart, 140, 93);
   roundAlert(s, st.alert);
-  s.rect(0, 0, 7, N, false);          // not in the picture
+  const hr = st.hr > 0 ? String(st.hr) : "--";
+  s.text(F.bon_small, hr, 150 - Math.floor(smallInk(hr) / 2), 118 - 2);
 }
 
 // ---------------------------------------------------------------- states
@@ -430,9 +438,9 @@ const FACES = [
     sub: "Макет: випадкові стани тривоги й погоди.",
     layout: { round: "alert", top: "date", low: "weather18" }, zones: true,
     map: [["Кругле віконце", "тривога, новий круглий набір"], ["Верхній блок", "дата"], ["Під лінією", "погода, 18 px"]] },
-  { id: "bonoos", name: "bonoos", badge: ["proto", "прототип"], real: false, bonoos: true,
-    sub: "Стоковий Instinct 3 Solar, відновлений зі знімка: у кільці наша тривога, внизу батарея.",
-    map: [["Кругле віконце", "тривога, новий круглий набір"], ["Вгорі ліворуч", "погода і дата, як у стоковому"], ["Унизу", "батарея замість сходу й заходу"]] },
+  { id: "bonoos", name: "bonoos · Instinct 2X і Instinct E 45 мм", badge: ["proto", "у симуляторі"], real: false, bonoos: true,
+    sub: "Окремий циферблат: стоковий Instinct 3 Solar, відновлений зі знімка. Зібраний і перевірений у симуляторі, на годиннику ще не був. Instinct E 45 мм має той самий екран: його симулятор малює цей циферблат піксель у піксель так само.",
+    map: [["Кругле віконце", "тривога, круглий набір"], ["Вгорі ліворуч", "погода і дата"], ["Праворуч", "пульс"], ["Унизу", "батарея, дні"]] },
 ];
 const ZONE_SVG =
   '<circle class="z z-round" cx="145.5" cy="32.5" r="31.5"/>' +
@@ -442,7 +450,6 @@ const ZONE_SVG =
 const host = document.getElementById("faces");
 const views = [];
 for (const f of FACES) {
-  if (f.bonoos && !B) continue;
   const fig = document.createElement("figure");
   fig.className = "face";
   fig.innerHTML =

@@ -1,1 +1,4 @@
 project.manifest = manifest.xml
+# Explicit: by default the compiler takes every source under the project, bonoos/ included.
+base.sourcePath = source
+base.resourcePath = resources

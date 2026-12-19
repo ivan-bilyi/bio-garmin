@@ -17,7 +17,7 @@ pgrep -x simulator >/dev/null || { open "$CIQ_SDK/bin/ConnectIQ.app"; sleep 6; }
 pkill -f MonkeyDoDeux 2>/dev/null || true
 pkill -f "$CIQ_SDK/bin/shell" 2>/dev/null || true
 sleep 1
-log="${TMPDIR:-/tmp}/bio-garmin-test.log"
+log="$ROOT/bin/test.log"
 # monkeydo exits 1 even when every test passes: the log's summary line decides
 "$CIQ_SDK/bin/monkeydo" "$out" "$CIQ_DEVICE" -t ${1:+"$1"} 2>&1 | tee "$log" || true
 grep -q "^PASSED" "$log"

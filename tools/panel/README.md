@@ -10,7 +10,8 @@ Rebuild:
 
 1. `tools/panel/glyphs.sh` — once, or after a device-file update: captures the system fonts
    (`FONT_GLANCE_NUMBER`, `FONT_SMALL`) from the simulator. The Mac must be unlocked.
-2. `python3 tools/trace/rescaled_render.py render ...` — bonoos, see `programs/2026-11-bonoos/BRIEF.md`.
+2. `python3 tools/trace/rescaled_render.py render ...` — only for the bonoos recovery steps shown on
+   the page (`programs/2026-11-bonoos/BRIEF.md`); the face itself is drawn from `bonoos/`.
 3. `python3 tools/panel/build.py` — sprites, a fresh snapshot (alert service with `local/alert.conf`,
    Open-Meteo and sun times for `local/panel.conf`), the page in `local/panel/index.html`.
 4. Publish `local/panel/index.html` with `skin.png` and `screens/recon-*.png` to the panel's artifact.

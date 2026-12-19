@@ -1,0 +1,6 @@
+# bonoos: the second face (programs/2026-11-bonoos). It shares with Tactical HR the alert
+# service and what a face knows besides drawing (../source/shared), the generated build
+# constants (../source/local, written by tools/build.sh) and the round alert set (../resources/round).
+project.manifest = manifest.xml
+base.sourcePath = source;../source/shared;../source/local
+base.resourcePath = resources;../resources/round

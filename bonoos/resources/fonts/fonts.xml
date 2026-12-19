@@ -1,0 +1,7 @@
+<!-- Generated fonts (tools/make_fonts.py). -->
+<fonts>
+    <font id="BonHours" filename="bon_hours.fnt" filter="0123456789" antialias="false"/>
+    <font id="BonMinutes" filename="bon_minutes.fnt" filter="0123456789" antialias="false"/>
+    <font id="BonMinutesCut" filename="bon_minutes_cut.fnt" filter="0123456789" antialias="false"/>
+    <font id="BonSmall" filename="bon_small.fnt" filter="0123456789-d" antialias="false"/>
+</fonts>
