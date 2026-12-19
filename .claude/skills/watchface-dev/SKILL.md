@@ -20,6 +20,8 @@ procedure and the traps.
 
 ## 2. The loop
 
+There are two faces: Tactical HR (default) and bonoos (`APP=bonoos` before any tool).
+
 1. Edit `source/`, or a generator in `tools/` for fonts and icons. Never edit generated PNG/`.fnt` files.
 2. `tools/build.sh`. Treat a new compiler warning as a defect. Logic that no capture shows (the
    poll scheduling) has unit tests: `tools/test.sh`, `(:test)` code in `source/tests/`. A change to
@@ -111,9 +113,15 @@ procedure and the traps.
   `Apps/SETTINGS/<name>.SET` can be put back to keep the settings. Set the clock right before the
   new install starts, or the first registration is stamped wrong again. `tools/build.sh --diag`
   shows the minutes since the last run in place of the steps: negative means this.
-- In Auto time mode the watch can take the time from GPS when it leaves USB mode, and spoofed GPS
-  sets a wrong date that way. Check the date after a deploy before trusting anything the
-  background did.
+- A new app id (the manifest's `id`) also gives a fresh schedule: to the platform it is another
+  app with no last run. It is the way out when the app cannot be deleted from the watch.
+- In Auto time mode the watch takes the time from GPS when it leaves USB mode, and the spoofed GPS
+  here carries a time in March 2028; two watches weeks apart landed on almost the same moment,
+  and "sync with GPS" gives it too. Manual time mode stops it; the date then comes only from a
+  phone sync. Check the date after a deploy before trusting anything the background did.
+- A face copied over the one that is active runs as soon as the cable comes out, before anyone
+  can check the date. Switch to another face before connecting, check the date after, then
+  choose the face.
 - In sleep mode the watch shows the system's own face and ours is not drawn for hours, while its
   background runs go on. So `onUpdate` is not a reliable place to act on
   a background answer. The background process can register the temporal event itself; whatever
@@ -122,11 +130,26 @@ procedure and the traps.
   crash of the face or of its background process leaves an entry there.
 - The simulator fires a background event from Simulation → Background Events (`tools/sim.sh --bg-event`)
   and refuses plain HTTP until "Use Device HTTPS Requirements" is switched off. Switch it back on after.
+- While a face runs, the simulator also fires its temporal event on schedule, so a build with a real
+  token polls the service from the Mac and its requests show in the service log as that device.
+  Quit the simulator after running such a build. The simulator's position is Garmin's head
+  office in Kansas, where the alert service answers "U" (outside Ukraine): a 200 there still shows "?".
 - `tools/sim.sh --shot` reloads the app, which runs the service again; use `--capture` to look at
   the current state without disturbing it.
 - A wrist build (`ALERT_CONF=local/alert.real.conf`) left in the simulator keeps asking the real
   service with the watch's token on its own schedule, and its requests look like the watch's in
   the service log. Look at such a build briefly, then quit the simulator or load a test-token build.
+
+**Two faces**
+- `source/shared/` is compiled into both faces. A change there is a change to both: build both, run
+  `tools/test.sh` (it exercises the shared logic through Tactical HR) and look at both.
+- A refactor of shared code that should change nothing is proven by a capture of the old and the new
+  build taken back to back (`PRG=<old copy> tools/sim.sh --shot`, then the new one), compared outside
+  the seconds.
+- A jungle without `base.sourcePath` compiles every `.mc` file under its directory, other apps'
+  included (bonoos, the panel's glyph app). The root jungle names its folders; keep it that way.
+- Each face has its own storage and schedule on the watch. The face switched to has no answer and,
+  the first time, no stored position: "unknown" until its first run after a full minute.
 
 **Settings**
 - A sideloaded face gets no phone settings. Settings a user changes go in the face's own menu
@@ -137,6 +160,23 @@ procedure and the traps.
   look is verified only on the wrist.
 - `(:test)` on a function marks a test: one `Logger` parameter, returns `Boolean`. Helpers go in a
   `(:test)` module or class.
+
+**Build paths**
+- Tactical HR's jungle takes everything under `resources/`, subfolders included. A second picture
+  set with the same ids put there (a smaller round set for another screen) silently replaces the
+  first in Tactical HR. Anything for one face goes under that face's own folder (`bonoos/`).
+  Check that Tactical HR's PRG did not change after such work.
+- A second watch is one more product in the app's manifest plus `CIQ_DEVICE=<device>` for every
+  tool; a watch with another screen size also needs per-device paths in the jungle
+  (`<device>.sourcePath`, `<device>.resourcePath`). Read its screen and round window from the device
+  files before planning work: two models of one family can differ (the Instinct E comes in 40 mm,
+  166×166, and 45 mm, 176×176 like the 2X). The system fonts are the device's own, so compare a
+  capture on it with the 2X's of the same minute. The Tactical skin belongs to the 2X only.
+- Compile through `tools/build.sh`, not an ad-hoc `monkeyc` call. `monkeyc` writes its work files
+  (`gen/`, `mir/`, `*.debug.xml`) beside its `-o` output, wherever that is. A hand-made call that
+  sourced `env.sh` from zsh once took the parent folder for the root and built outside the project.
+- A debug PRG embeds the absolute path of its generated `Rez.mcgen`. The same sources compiled into
+  another folder therefore give a different sha (and size). Compare builds made into the same folder.
 
 **Simulator**
 - After `tools/test.sh` the screen is grey: a test run leaves no app loaded. `tools/sim.sh` loads
@@ -166,6 +206,44 @@ procedure and the traps.
   and deploy again; do not unplug before `deploy.sh` reports "ejected". A macOS `._` file left in
   `Apps/` is taken for an app (CIQ_LOG: "Signature check failed on file: ._TACTHR"), so
   `deploy.sh` copies with `cp -X` and deletes `._*` before and after.
+
+**A package for someone else's Mac** (`tools/gift.sh`)
+- A debug PRG embeds absolute paths from this Mac (its work files); a release build carries none.
+  A gift is a release build, and the simulator draws it pixel for pixel like the debug one.
+- macOS runs `.command` scripts with bash 3.2. There a non-ASCII character right after `$name` is
+  read as part of the name, and the variable expands to nothing: write `${name}…`. Check the
+  installer with `/bin/bash -n` and run it, not only with a newer bash.
+- `ditto -c -k` does not mark file names as UTF-8: the Mac's Archive Utility reads them, other
+  unzippers garble Cyrillic names. `gift.sh` zips with Python's `zipfile`, which sets the flag and
+  keeps the execute bit.
+- `diskutil mount /dev/diskN` mounts a volume that fills the whole disk (the 2X), but not one in a
+  partition; `diskutil mountDisk` mounts either.
+- A script downloaded from the internet can be blocked on double-click by Gatekeeper; `bash <file>`
+  runs it regardless. The owner's instructions say so.
+- The installer is tested on a disk image: `hdiutil create -fs "MS-DOS FAT16" -volname GARMIN`
+  with `GARMIN/GarminDevice.xml` holding the right or a wrong `<PartNumber>`, mounted, unmounted
+  (`hdiutil attach -nomount`), and absent. Without a Garmin watch at hand, the MTP branch (Garmin's
+  USB vendor id seen, no disk) cannot be exercised.
+
+**Watches that connect by MTP** (the Instinct E: Garmin's vendor id on USB, no disk)
+- `tools/mtp/` works with them (Homebrew `libmtp`): run every call through `tools/mtp/run.sh`;
+  `ptp.py list` names every object with its date, `ptp.py del`, `ptp.py clock`; `send.py` copies
+  a file into a folder; libmtp's `mtp-filetree` and `mtp-getfile` read.
+- Nothing else may hold the watch. `ptpcamerad` (Image Capture) claims it and comes back, so it is
+  killed just before each call. An open Commander One or the Garmin Express service holds it
+  exclusively; `ioreg -r -c IOUSBHostDevice -l` names the holder (`UsbExclusiveOwner`), and
+  `run.sh` refuses then.
+- `mtp-sendfile` does not resolve the `Garmin/Apps` path on this watch. `send.py` gives the
+  folder's object id to the library instead; read the copy back (`mtp-getfile`) and compare.
+- The watch installs a PRG from `Garmin/Apps` when the cable comes out and then hides it: it is
+  gone from the folder and from a flat list of every object. MTP cannot delete an installed app.
+  Garmin Express deletes it with its data (Apps, the cross). A new PRG with the same file name
+  replaces the installed one.
+- The PTP date property (0x5011) says it is writable, and a write is answered OK, but the
+  clock does not move. A PTP data phase must go as two transfers, the 12-byte header and then
+  the payload; sent as one, the watch waits for more and takes the next command as data.
+- File modification dates on the watch are its clock at the time of writing: the way to see
+  afterwards when the clock went wrong.
 
 ## 4. Done means
 
